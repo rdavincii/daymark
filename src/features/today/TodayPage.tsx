@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Flame, Moon, Sun, X } from 'lucide-react';
+import { Flame, Moon, Quote, Sun, X } from 'lucide-react';
 import { Button } from '@/ui/Button';
 import { Card, EmptyState, Section } from '@/ui/Card';
 import { TextInput } from '@/ui/Field';
@@ -21,7 +21,8 @@ import { QuickAdd } from '@/features/planner/QuickAdd';
 import { CheckinSheet, type CheckinMode } from '@/features/journal/CheckinSheet';
 import { GratitudeSheet } from '@/features/journal/GratitudeSheet';
 import { useCheckins, useGratitude } from '@/features/journal/journalData';
-import { dailyMessage, gratitudePrompt } from '@/features/journal/prompts';
+import { gratitudePrompt } from '@/features/journal/prompts';
+import { quoteFor } from '@/lib/quotes';
 
 export default function TodayPage() {
   const { ctx, profile, today, minutesNow, weekStart, dateFormat, weeklyGoalDays, gamification, update } = useSettings();
@@ -87,12 +88,19 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 dm-stagger">
       <header>
         <p className="text-sm text-muted">{formatDate(today, dateFormat, { year: true, long: true })}</p>
         <h1 className="font-display text-2xl font-semibold">{greetingFor(minutesNow)}, {name}</h1>
-        <p className="text-sm text-muted mt-1">{dailyMessage(today)}</p>
       </header>
+
+      <figure className="rounded-lg bg-accent-soft px-4 py-3.5 flex gap-3">
+        <Quote size={18} className="text-accent shrink-0 mt-0.5" aria-hidden />
+        <div>
+          <blockquote className="font-display text-[1.0625rem] leading-snug text-ink">{quoteFor(today)}</blockquote>
+          <figcaption className="text-xs text-muted mt-1">Today’s reminder</figcaption>
+        </div>
+      </figure>
 
       {showWelcome && (
         <Card className="p-4 space-y-3">
@@ -126,8 +134,8 @@ export default function TodayPage() {
       )}
 
       <div className="grid grid-cols-2 gap-3">
-        <Button variant="secondary" icon={<Sun size={18} />} onClick={() => setSheet({ kind: 'checkin', mode: 'morning' })}>{ck?.morning_completed_at ? 'Morning ✓' : 'Morning check-in'}</Button>
-        <Button variant={evening && !ck?.evening_completed_at ? 'primary' : 'secondary'} icon={<Moon size={18} />} onClick={() => setSheet({ kind: 'checkin', mode: 'evening' })}>{ck?.evening_completed_at ? 'Evening ✓' : 'Evening reflection'}</Button>
+        <Button variant="secondary" icon={<Sun size={18} />} aria-label="Morning check-in" onClick={() => setSheet({ kind: 'checkin', mode: 'morning' })}>{ck?.morning_completed_at ? 'Morning ✓' : 'Morning'}</Button>
+        <Button variant={evening && !ck?.evening_completed_at ? 'primary' : 'secondary'} icon={<Moon size={18} />} aria-label="Evening reflection" onClick={() => setSheet({ kind: 'checkin', mode: 'evening' })}>{ck?.evening_completed_at ? 'Evening ✓' : 'Evening'}</Button>
       </div>
 
       <Section title="Habits" action={<Link to="/habits" className="text-sm text-accent font-medium">Manage</Link>}>

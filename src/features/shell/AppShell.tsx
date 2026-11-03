@@ -68,7 +68,7 @@ export function AppShell() {
 
         <ConflictNotice />
         <main id="main" tabIndex={-1} className="flex-1 w-full max-w-3xl mx-auto px-4 pt-5 pb-[calc(var(--nav-height)+env(safe-area-inset-bottom)+2rem)] md:pb-12 md:pt-8 outline-none">
-          <Outlet />
+          <div key={pathname} className="dm-page"><Outlet /></div>
         </main>
       </div>
 
@@ -77,7 +77,7 @@ export function AppShell() {
         <ul className="grid grid-cols-5 h-[var(--nav-height)]">
           {NAV.map(({ to, label, Icon, end }) => (
             <li key={to}>
-              <NavLink to={to} end={end} className={({ isActive }) => cn('press h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium', isActive ? 'text-accent' : 'text-muted')}>
+              <NavLink to={to} end={end} className={({ isActive }) => cn('press h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors', isActive ? 'text-accent' : 'text-muted')}>
                 {({ isActive }) => (<><Icon size={22} strokeWidth={isActive ? 2.4 : 2} aria-hidden /><span>{label}</span></>)}
               </NavLink>
             </li>

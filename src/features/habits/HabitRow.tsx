@@ -45,13 +45,13 @@ export function HabitRow({ habit, map, date, showDots = false }: { habit: Habit;
           <Icon name={habit.icon} size={20} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={cn('block font-medium truncate', t.state === 'done' && 'text-muted line-through decoration-1')}>{habit.name}</span>
+          <span className={cn('block font-medium leading-snug line-clamp-2 break-words transition-colors', t.state === 'done' && 'text-muted line-through decoration-1')}>{habit.name}</span>
           <span className="flex items-center gap-1.5 text-xs text-muted mt-0.5">
-            {streak.current >= 3 && !numeric && habit.frequency_type !== 'weekly_target' && <Flame size={13} className="text-accent" aria-hidden />}
-            <span>{sub}</span>
+            {streak.current >= 3 && !numeric && habit.frequency_type !== 'weekly_target' && <Flame size={13} className="text-accent shrink-0" aria-hidden />}
+            <span className="truncate">{sub}</span>
           </span>
+          {showDots && <WeekDots days={weekStates(habit, map, today, weekStart)} today={today} className="mt-2" />}
         </span>
-        {showDots && <WeekDots days={weekStates(habit, map, today, weekStart)} today={today} />}
       </Link>
       <IconButton label={`More options for ${habit.name}`} onClick={() => { setAmount(t.value != null ? String(t.value) : ''); setMenu(true); }}><MoreHorizontal size={20} /></IconButton>
 

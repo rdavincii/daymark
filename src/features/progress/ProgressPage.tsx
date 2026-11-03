@@ -9,18 +9,21 @@ import { moodLabel } from '@/ui/Mood';
 import { useSettings } from '@/data/settings';
 import { useRows } from '@/data/DataProvider';
 import { addDays, formatDate, monthName, parts, rangeDays, startOfWeek, startOfMonth, type LocalDate } from '@/lib/dates';
+import { habitTotals, type Period } from '@/lib/totals';
 import { addStats, entryStreak, rangeStats, streaks, type RangeStats } from '@/lib/streaks';
 import { ACHIEVEMENTS, levelProgress, levelTitle } from '@/lib/xp';
 import { useHabitData } from '@/features/habits/habitData';
 import { useGratitude, useJournal, useCheckins } from '@/features/journal/journalData';
 import { cn } from '@/lib/cn';
 
+const noMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const pct = (r: number | null) => (r === null ? '–' : `${Math.round(r * 100)}%`);
 const MIN_OPPORTUNITIES = 5;   // don't rank a habit on fewer data points than this
 
 export default function ProgressPage() {
   const { today, weekStart, dateFormat, gamification } = useSettings();
   const [days, setDays] = useState<7 | 30 | 90>(30);
+  const [period, setPeriod] = useState<Period>('week');
   const data = useHabitData();
   const comps = useRows('habit_completions');
   const plans = useRows('plans');
@@ -63,6 +66,12 @@ export default function ProgressPage() {
     }
     return weeks;
   }, [comps, data, today, weekStart]);
+
+  // total habits completed per week / month (independent of the range selector)
+  const totals = useMemo(() => habitTotals(comps.filter(c => c.status === 'done').map(c => c.local_date), period, today, weekStart, 12), [comps, period, today, weekStart]);
+  const totalDone = totals.reduce((s, b) => s + b.count, 0);
+  const bestBucket = totals.reduce((m, b) => (b.count > m.count ? b : m), totals[0]!);
+  const unitWord = period === 'week' ? 'week' : 'month';
 
   // gratitude / journal frequency in range
   const gDays = range.filter(d => gDates.has(d)).length;
@@ -108,7 +117,7 @@ export default function ProgressPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 dm-stagger">
       <h1 className="font-display text-2xl font-semibold">Progress</h1>
       <Segmented label="Time range" value={days} onChange={setDays} options={[{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }, { value: 90, label: '90 days' }]} />
 
@@ -130,7 +139,7 @@ export default function ProgressPage() {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium truncate">{p.habit.name}</p>
                   <div className="h-1.5 rounded-full bg-surface-2 mt-1.5 overflow-hidden" role="img" aria-label={`${p.habit.name}: ${pct(p.stats.rate)}`}>
-                    <div className="h-full bg-accent rounded-full" style={{ width: `${(p.stats.rate ?? 0) * 100}%` }} />
+                    <div className="h-full w-full bg-accent rounded-full dm-bar" style={{ transform: `scaleX(${p.stats.rate ?? 0})` }} />
                   </div>
                 </div>
                 <div className="text-right text-xs text-muted w-16 shrink-0"><p className="text-sm font-semibold text-ink">{pct(p.stats.rate)}</p><p>{p.streak.current} {p.streak.unit === 'weeks' ? 'wk' : 'd'} streak</p></div>
@@ -141,6 +150,27 @@ export default function ProgressPage() {
         {ranked.length === 0 && perHabit.length > 0 && <p className="text-sm text-muted px-1">Strongest and needs-attention habits show up once a habit has at least {MIN_OPPORTUNITIES} check-ins in the period.</p>}
         {strongest.length > 0 && <p className="text-sm px-1"><span className="font-medium">Strongest:</span> {strongest.map(p => `${p.habit.name} (${pct(p.stats.rate)})`).join(', ')}</p>}
         {attention.length > 0 && <p className="text-sm px-1"><span className="font-medium">Could use some care:</span> {attention.map(p => `${p.habit.name} (${pct(p.stats.rate)})`).join(', ')}</p>}
+      </Section>
+
+      <Section title="Habits completed">
+        <Segmented label="Group by" value={period} onChange={setPeriod} options={[{ value: 'week', label: 'Weekly' }, { value: 'month', label: 'Monthly' }]} />
+        <Card className="p-3">
+          <div role="img" aria-label={`Habits completed per ${unitWord}, last 12. ${totals.map(b => `${b.label}: ${b.count}`).join('; ')}`} style={{ height: 190 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={totals} margin={{ top: 8, right: 4, left: -24, bottom: 0 }}>
+                <CartesianGrid vertical={false} stroke="var(--c-line)" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--c-ink-muted)' }} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={14} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--c-ink-muted)' }} tickLine={false} axisLine={false} />
+                <Tooltip cursor={{ fill: 'var(--c-surface-2)' }} formatter={(v) => [`${v} done`, 'Habits']} contentStyle={{ background: 'var(--c-surface)', border: '1px solid var(--c-line)', borderRadius: 12, fontSize: 12, color: 'var(--c-ink)' }} />
+                <Bar dataKey="count" name="Habits done" fill="var(--c-accent)" radius={[4, 4, 0, 0]} isAnimationActive={!noMotion()} animationDuration={400} animationEasing="ease-out" />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <p className="text-xs text-muted px-1 pt-2">
+            {totalDone === 0 ? `Nothing completed in the last 12 ${unitWord}s yet.`
+              : `${totalDone} completed in 12 ${unitWord}s · about ${(totalDone / 12).toFixed(1).replace(/\.0$/, '')} per ${unitWord} · best: ${bestBucket.label} (${bestBucket.count}). The last bar is this ${unitWord} so far.`}
+          </p>
+        </Card>
       </Section>
 
       <Section title="Last 12 weeks">
@@ -177,8 +207,8 @@ export default function ProgressPage() {
                   <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--c-ink-muted)' }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--c-ink-muted)' }} tickLine={false} axisLine={false} />
                   <Tooltip cursor={{ fill: 'var(--c-surface-2)' }} contentStyle={{ background: 'var(--c-surface)', border: '1px solid var(--c-line)', borderRadius: 12, fontSize: 12, color: 'var(--c-ink)' }} />
-                  <Bar dataKey="planned" name="Planned" fill="var(--c-line-strong)" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="completed" name="Completed" fill="var(--c-accent)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="planned" name="Planned" fill="var(--c-line-strong)" radius={[4, 4, 0, 0]} isAnimationActive={!noMotion()} animationDuration={400} />
+                  <Bar dataKey="completed" name="Completed" fill="var(--c-accent)" radius={[4, 4, 0, 0]} isAnimationActive={!noMotion()} animationDuration={400} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -197,7 +227,7 @@ export default function ProgressPage() {
                   <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--c-ink-muted)' }} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={30} />
                   <YAxis domain={[1, 5]} ticks={[1, 3, 5]} tick={{ fontSize: 11, fill: 'var(--c-ink-muted)' }} tickLine={false} axisLine={false} />
                   <Tooltip formatter={(v) => [moodLabel(Number(v)), 'Mood']} contentStyle={{ background: 'var(--c-surface)', border: '1px solid var(--c-line)', borderRadius: 12, fontSize: 12, color: 'var(--c-ink)' }} />
-                  <Line type="monotone" dataKey="mood" stroke="var(--c-accent)" strokeWidth={2} dot={{ r: 3, fill: 'var(--c-accent)' }} connectNulls />
+                  <Line type="monotone" dataKey="mood" stroke="var(--c-accent)" strokeWidth={2} dot={{ r: 3, fill: 'var(--c-accent)' }} connectNulls isAnimationActive={!noMotion()} animationDuration={400} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -218,7 +248,7 @@ export default function ProgressPage() {
           <Card className="p-4 space-y-2">
             <div className="flex items-baseline justify-between"><p className="font-display font-semibold">Level {lp.level} · {levelTitle(lp.level)}</p><p className="text-sm text-muted">{xp} XP</p></div>
             <div className="h-2 rounded-full bg-surface-2 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(lp.fraction * 100)} aria-label="Progress to next level">
-              <div className="h-full bg-accent" style={{ width: `${lp.fraction * 100}%` }} /></div>
+              <div className="h-full w-full bg-accent dm-bar" style={{ transform: `scaleX(${lp.fraction})` }} /></div>
             <p className="text-xs text-muted">{lp.toNext} XP to level {lp.level + 1}</p>
           </Card>
           <ul className="grid grid-cols-2 gap-2">

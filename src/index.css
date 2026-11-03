@@ -112,6 +112,21 @@ button, [role='button'], [role='tab'], summary {
   100% { transform: scale(2.2); opacity: 0; }
 }
 
+@keyframes dm-grow { from { transform: scaleX(0); } }
+.dm-bar { transform-origin: left; transition: transform var(--dur-slow) var(--ease-out); animation: dm-grow var(--dur-slow) var(--ease-out) backwards; }
+/* Route change: a plain fade (no movement) so reading position never jumps. */
+.dm-page { animation: dm-fade 160ms var(--ease-out); }
+/* Lists/sections cascade in on first render only (backwards fill: no lingering transform). */
+.dm-stagger > :not(dialog) { animation: dm-rise var(--dur-base) var(--ease-out) backwards; }
+.dm-stagger > :nth-child(2) { animation-delay: 40ms; }
+.dm-stagger > :nth-child(3) { animation-delay: 80ms; }
+.dm-stagger > :nth-child(4) { animation-delay: 120ms; }
+.dm-stagger > :nth-child(5) { animation-delay: 160ms; }
+.dm-stagger > :nth-child(6) { animation-delay: 200ms; }
+.dm-stagger > :nth-child(7) { animation-delay: 240ms; }
+.dm-stagger > :nth-child(n+8) { animation-delay: 280ms; }
+/* Horizontal chip rows hint that they scroll. */
+.dm-fade-x { mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
 .dm-pop { animation: dm-pop var(--dur-slow) var(--ease-spring); }
 .dm-rise { animation: dm-rise var(--dur-base) var(--ease-out) both; }
 .dm-check path { stroke-dasharray: 24; animation: dm-draw var(--dur-base) var(--ease-out) forwards; }
@@ -129,6 +144,7 @@ button, [role='button'], [role='tab'], summary {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  .dm-bar { animation: none; }
 }
 
 /* ---------- Dialog / bottom sheet ---------- */

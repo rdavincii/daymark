@@ -13,6 +13,7 @@ import { useSettings } from '@/data/settings';
 import { TABLES, type TableName } from '@/types/db';
 import { buildJson, CSV_COLUMNS, download, toCsv, type ExportRow } from '@/lib/export';
 import { deviceTimeZone } from '@/lib/dates';
+import { APP_VERSION, CHANGELOG } from '@/lib/changelog';
 import { toast } from '@/lib/toast';
 import { IMPORT_LABELS, ImportError, planImport } from '@/lib/importData';
 import { CUSTOMISABLE_PROMPTS, DEFAULT_PROMPTS } from '@/features/journal/prompts';
@@ -262,6 +263,21 @@ export default function SettingsPage() {
           <p><strong>Android:</strong> in Chrome, open the menu and choose <strong>Install app</strong>.</p>
           <p className="text-muted">Honest limits on iPhone: reminders only show while the app is open, background sync is not guaranteed (changes sync when you open the app), and iOS can clear a web app’s stored data if it is unused for a long time. Your account copy is the safe one.</p>
           <p className="text-muted">Calendar integration (Apple/Google Calendar) is not implemented. Daymark has its own planner.</p>
+        </Card>
+      </Section>
+
+      <Section title="What’s New">
+        <Card className="p-4 space-y-4">
+          <p className="text-sm text-muted">Daymark <span className="font-semibold text-ink">v{APP_VERSION}</span></p>
+          {CHANGELOG.map((r, i) => (
+            <details key={r.version} open={i === 0} className="group">
+              <summary className="press cursor-pointer min-h-9 flex items-baseline gap-2 list-none">
+                <span className="font-semibold">v{r.version}</span><span className="text-sm text-muted">{r.title}</span>
+                <span className="ml-auto text-xs text-muted">{r.date}</span>
+              </summary>
+              <ul className="mt-2 space-y-1.5 text-sm list-disc pl-5 marker:text-accent">{r.items.map(t => <li key={t}>{t}</li>)}</ul>
+            </details>
+          ))}
         </Card>
       </Section>
 

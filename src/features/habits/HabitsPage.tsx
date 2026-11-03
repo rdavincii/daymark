@@ -38,13 +38,13 @@ export function HabitsPage() {
       ) : (
         <>
           {cats.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4" role="group" aria-label="Filter by category">
+            <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 dm-fade-x" role="group" aria-label="Filter by category">
               <Chip selected={filter === 'all'} onClick={() => setFilter('all')}>All</Chip>
               {cats.map(c => <Chip key={c} selected={filter === c} onClick={() => setFilter(c)}>{categoryLabel(c)}</Chip>)}
             </div>
           )}
           {shown.length === 0 ? <p className="text-muted text-center py-6">No active habits in this category.</p> : (
-            <ul className="space-y-2.5">{shown.map(h => <HabitRow key={h.id} habit={h} map={data.mapFor(h.id)} showDots />)}</ul>
+            <ul className="space-y-2.5 dm-stagger">{shown.map(h => <HabitRow key={h.id} habit={h} map={data.mapFor(h.id)} showDots />)}</ul>
           )}
         </>
       )}
