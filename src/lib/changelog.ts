@@ -3,6 +3,13 @@ export interface Release { version: string; date: string; title: string; items: 
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.3.0', date: '2026-11-19', title: 'New home on Cloudflare, sign in with email',
+    items: [
+      'Your account and data now live on Cloudflare. Sign in with your email and password to sync across all your devices.',
+      'Import from a JSON export in Settings, to bring data over from another account. Importing the same file twice never makes duplicates.',
+      'Change your password or delete your account from Settings (your current password is required).',
+    ],
+  },  {
     version: '0.2.0', date: '2026-11-03', title: 'Clearer habits, more motion, new charts',
     items: [
       'Habit names are no longer cut off: the weekly dots now sit under the name.',

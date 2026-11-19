@@ -1,7 +1,7 @@
 {
   "name": "daymark",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Daymark - a calm habit tracker and daily journal (PWA)",
   "engines": {
