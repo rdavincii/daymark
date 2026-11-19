@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Download, LogOut, Trash2 } from 'lucide-react';
+import { Download, LogOut, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/ui/Button';
 import { Card, Section } from '@/ui/Card';
 import { Segmented, Select, TextInput, Toggle } from '@/ui/Field';
@@ -14,6 +14,7 @@ import { TABLES, type TableName } from '@/types/db';
 import { buildJson, CSV_COLUMNS, download, toCsv, type ExportRow } from '@/lib/export';
 import { deviceTimeZone } from '@/lib/dates';
 import { toast } from '@/lib/toast';
+import { IMPORT_LABELS, ImportError, planImport } from '@/lib/importData';
 import { CUSTOMISABLE_PROMPTS, DEFAULT_PROMPTS } from '@/features/journal/prompts';
 import { mergedReminders, notificationSupport, requestNotificationPermission, type ReminderKind } from './reminders';
 
@@ -28,7 +29,7 @@ function timeZones(): string[] {
 }
 
 export default function SettingsPage() {
-  const { profile, update, tz, weeklyGoalDays } = useSettings();
+  const { profile, update, tz, weeklyGoalDays, ctx } = useSettings();
   const { user, signOut, updatePassword, deleteAccount } = useAuth();
   const engine = useEngine();
   const status = useSyncStatus();
@@ -68,6 +69,28 @@ export default function SettingsPage() {
     const tables: Record<string, ExportRow[]> = {};
     for (const t of TABLES) tables[t] = engine.rows(t as TableName).map(r => ({ ...r })) as ExportRow[];
     download(`daymark-export-${new Date().toISOString().slice(0, 10)}.json`, buildJson(tables, { exportedAt: new Date().toISOString() }), 'application/json');
+  }
+  async function importJson(file: File) {
+    let plan;
+    try { plan = planImport(await file.text(), ctx.userId); }
+    catch (e) { toast(e instanceof ImportError ? e.message : 'Could not read that file.', { kind: 'error' }); return; }
+    const parts = (Object.entries(plan.counts) as [TableName, number][]).map(([t, n]) => `${n} ${IMPORT_LABELS[t]}`);
+    if (plan.profile) parts.push('your settings');
+    if (parts.length === 0) { toast('Nothing to import in that file.', { kind: 'error' }); return; }
+    const ok = await confirm({
+      title: 'Import this data?',
+      message: `This adds ${parts.join(', ')} to your account${plan.exportedAt ? ` (exported ${new Date(plan.exportedAt).toLocaleDateString()})` : ''}. Records for the same day are overwritten with the file's version. Importing the same file twice does not create duplicates.${plan.skipped ? ` ${plan.skipped} record${plan.skipped === 1 ? '' : 's'} will be skipped (deleted or not valid).` : ''}`,
+      confirmLabel: 'Import',
+    });
+    if (!ok) return;
+    try {
+      for (const it of plan.items) engine.upsert(it.table, it.id, it.fields, it.defaults);
+      if (plan.profile) update(plan.profile);
+      engine.requestSync(0);
+      toast(`Imported ${plan.items.length} records`, { kind: 'success' });
+    } catch (e) {
+      toast(`Import stopped: ${e instanceof Error ? e.message : String(e)}`, { kind: 'error' });
+    }
   }
   function exportCsv(t: keyof typeof CSV_COLUMNS) {
     download(`daymark-${t}.csv`, toCsv(engine.rows(t as TableName) as unknown as ExportRow[], CSV_COLUMNS[t]!), 'text/csv');
@@ -180,6 +203,12 @@ export default function SettingsPage() {
         <Card className="p-4 space-y-3">
           <p className="text-sm text-muted">Download everything in your account. Files are created on this device and are not sent anywhere.</p>
           <Button variant="secondary" icon={<Download size={18} />} onClick={exportJson}>Export everything (JSON)</Button>
+          <div>
+            <input id="import-file" aria-label="Import a Daymark JSON export" type="file" accept=".json,application/json" className="hidden"
+              onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importJson(f); }} />
+            <Button variant="secondary" icon={<Upload size={18} />} onClick={() => document.getElementById('import-file')?.click()}>Import from a JSON export</Button>
+          </div>
+          <p className="text-xs text-muted">Moving from another account? Export JSON there, then import it here.</p>
           <div className="flex flex-wrap gap-2">
             {([['habits', 'Habits'], ['habit_completions', 'Habit log'], ['plans', 'Plans'], ['gratitude_entries', 'Gratitude'], ['journal_entries', 'Journal'], ['daily_checkins', 'Check-ins']] as const).map(([t, l]) =>
               <Button key={t} size="sm" variant="soft" onClick={() => exportCsv(t)}>{l} CSV</Button>)}
