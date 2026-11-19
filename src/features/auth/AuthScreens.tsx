@@ -1,11 +1,10 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Eye, EyeOff, MailCheck, WifiOff } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, WifiOff } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { validateDisplayName, validateEmail, validatePassword } from '@/auth/validation';
 import { Button } from '@/ui/Button';
 import { TextInput } from '@/ui/Field';
 import { Logo } from '@/features/shell/Logo';
-import { isConfigured, looksLikeSecretKey } from '@/lib/env';
 
 function Frame({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
@@ -37,7 +36,7 @@ function PasswordInput({ label, value, onChange, error, autoComplete }: { label:
   );
 }
 
-type Mode = 'signIn' | 'signUp' | 'forgot' | 'checkEmail' | 'resetSent';
+type Mode = 'signIn' | 'signUp' | 'forgot';
 
 export function AuthScreen() {
   const auth = useAuth();
@@ -56,7 +55,7 @@ export function AuthScreen() {
     const errs = {
       name: mode === 'signUp' ? validateDisplayName(name) : null,
       email: validateEmail(email),
-      password: mode === 'forgot' ? null : mode === 'signIn' ? (password ? null : 'Enter your password.') : validatePassword(password),
+      password: mode === 'signIn' ? (password ? null : 'Enter your password.') : validatePassword(password),
     };
     if (errs.name || errs.email || errs.password) { setErrors(errs); return; }
     setErrors({}); setBusy(true);
@@ -67,41 +66,25 @@ export function AuthScreen() {
       } else if (mode === 'signUp') {
         const r = await auth.signUp(email, password, name);
         if (r.error) setErrors({ form: r.error });
-        else if (r.needsConfirmation) go('checkEmail');
-      } else if (mode === 'forgot') {
-        const r = await auth.sendPasswordReset(email);
-        if (r.error) setErrors({ form: r.error }); else go('resetSent');
       }
     } finally { setBusy(false); }
   }
 
-  if (mode === 'checkEmail') {
+  if (mode === 'forgot') {
     return (
-      <Frame title="Check your email">
+      <Frame title="Forgot your password?">
         <div className="text-center space-y-3">
-          <MailCheck className="mx-auto text-accent" size={36} />
-          <p>We sent a confirmation link to <strong className="break-all">{email}</strong>.</p>
-          <p className="text-sm text-muted">Open it on this device, then come back and sign in. If it doesn't arrive in a few minutes, check your spam folder.</p>
-          <Button block variant="secondary" onClick={() => go('signIn')}>Back to sign in</Button>
-        </div>
-      </Frame>
-    );
-  }
-  if (mode === 'resetSent') {
-    return (
-      <Frame title="Check your email">
-        <div className="text-center space-y-3">
-          <MailCheck className="mx-auto text-accent" size={36} />
-          <p>If an account exists for <strong className="break-all">{email}</strong>, a reset link is on its way.</p>
-          <p className="text-sm text-muted">Open the link on this device to choose a new password.</p>
+          <KeyRound className="mx-auto text-accent" size={36} />
+          <p>Password reset by email isn’t available in Daymark yet.</p>
+          <p className="text-sm text-muted">Try any password you might have used. If you’re still signed in on another device, your data is safe there: you can change your password from <em>Settings → Account</em> on that device.</p>
           <Button block variant="secondary" onClick={() => go('signIn')}>Back to sign in</Button>
         </div>
       </Frame>
     );
   }
 
-  const title = mode === 'signUp' ? 'Create your account' : mode === 'forgot' ? 'Reset password' : 'Welcome back';
-  const subtitle = mode === 'signUp' ? 'Your habits and journal, synced across your devices.' : mode === 'forgot' ? 'We’ll email you a link to choose a new one.' : 'Sign in to pick up where you left off.';
+  const title = mode === 'signUp' ? 'Create your account' : 'Welcome back';
+  const subtitle = mode === 'signUp' ? 'Your habits and journal, synced across your devices.' : 'Sign in to pick up where you left off.';
 
   return (
     <Frame title={title} subtitle={subtitle}>
@@ -114,14 +97,12 @@ export function AuthScreen() {
         )}
         <TextInput label="Email" type="email" inputMode="email" value={email} onChange={e => setEmail(e.target.value)} error={errors.email}
           autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-        {mode !== 'forgot' && (
-          <PasswordInput label="Password" value={password} onChange={setPassword} error={errors.password}
-            autoComplete={mode === 'signUp' ? 'new-password' : 'current-password'} />
-        )}
+        <PasswordInput label="Password" value={password} onChange={setPassword} error={errors.password}
+          autoComplete={mode === 'signUp' ? 'new-password' : 'current-password'} />
         {mode === 'signUp' && <p className="text-xs text-muted -mt-2">At least 8 characters.</p>}
         {errors.form && <p role="alert" className="text-sm text-danger bg-danger-soft rounded-md px-3 py-2">{errors.form}</p>}
         <Button type="submit" block size="lg" loading={busy}>
-          {mode === 'signUp' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : 'Sign in'}
+          {mode === 'signUp' ? 'Create account' : 'Sign in'}
         </Button>
       </form>
       <div className="mt-5 flex flex-col items-center gap-1 text-sm">
@@ -130,58 +111,6 @@ export function AuthScreen() {
           <span className="text-muted">New here? <button type="button" className="press text-accent font-medium min-h-10 px-1" onClick={() => go('signUp')}>Create an account</button></span>
         </>)}
         {mode === 'signUp' && <span className="text-muted">Already have an account? <button type="button" className="press text-accent font-medium min-h-10 px-1" onClick={() => go('signIn')}>Sign in</button></span>}
-        {mode === 'forgot' && <button type="button" className="press text-accent font-medium min-h-10 px-3" onClick={() => go('signIn')}>Back to sign in</button>}
-      </div>
-    </Frame>
-  );
-}
-
-/** Shown after following a password-reset email link. */
-export function ResetPasswordScreen() {
-  const auth = useAuth();
-  const [pw, setPw] = useState('');
-  const [pw2, setPw2] = useState('');
-  const [err, setErr] = useState<{ pw?: string | null; pw2?: string | null; form?: string | null }>({});
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const e1 = validatePassword(pw);
-    const e2 = pw !== pw2 ? 'The two passwords don’t match.' : null;
-    if (e1 || e2) { setErr({ pw: e1, pw2: e2 }); return; }
-    setBusy(true);
-    const r = await auth.updatePassword(pw);
-    setBusy(false);
-    if (r.error) setErr({ form: r.error });
-  }
-  return (
-    <Frame title="Choose a new password">
-      <form onSubmit={submit} noValidate className="space-y-4">
-        <PasswordInput label="New password" value={pw} onChange={setPw} error={err.pw} autoComplete="new-password" />
-        <PasswordInput label="Confirm new password" value={pw2} onChange={setPw2} error={err.pw2} autoComplete="new-password" />
-        {err.form && <p role="alert" className="text-sm text-danger bg-danger-soft rounded-md px-3 py-2">{err.form}</p>}
-        <Button type="submit" block size="lg" loading={busy}>Save password</Button>
-      </form>
-    </Frame>
-  );
-}
-
-/** Shown when the Supabase keys have not been provided (or a secret key was pasted by mistake). */
-export function SetupScreen() {
-  return (
-    <Frame title="Almost ready" subtitle="Daymark needs to know where your database lives.">
-      <div className="space-y-3 text-sm">
-        {looksLikeSecretKey ? (
-          <p role="alert" className="text-danger bg-danger-soft rounded-md px-3 py-2">
-            The key you configured is a <strong>secret</strong> key. Secret keys must never be used in a web app. Replace it with the <strong>publishable</strong> key (it starts with <code>sb_publishable_</code>) and rebuild.
-          </p>
-        ) : !isConfigured ? (
-          <>
-            <p>The two settings below are missing. Create a file called <code className="bg-surface-2 px-1.5 py-0.5 rounded">.env.local</code> in the project folder with:</p>
-            <pre className="bg-surface-2 rounded-md p-3 overflow-x-auto text-xs">{`VITE_SUPABASE_URL=https://xxxx.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}</pre>
-            <p className="text-muted">Then stop and restart <code>npm run dev</code>. On Cloudflare, add the same two names under <em>Settings → Variables and secrets</em> and redeploy. The step-by-step guide is in <code>docs/DEPLOYMENT.md</code>.</p>
-          </>
-        ) : null}
       </div>
     </Frame>
   );

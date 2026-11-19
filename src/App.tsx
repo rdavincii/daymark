@@ -1,10 +1,9 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
-import { AuthScreen, ResetPasswordScreen, SetupScreen } from '@/features/auth/AuthScreens';
+import { AuthScreen } from '@/features/auth/AuthScreens';
 import { DataProvider, LoadingScreen } from '@/data/DataProvider';
 import { SettingsProvider } from '@/data/settings';
-import { isConfigured } from '@/lib/env';
 import { ConfirmProvider } from '@/ui/Confirm';
 import { ToastHost } from '@/ui/ToastHost';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
@@ -23,9 +22,7 @@ const SearchPage = lazy(() => import('@/features/search/SearchPage'));
 
 function Gate() {
   const { status, user } = useAuth();
-  if (!isConfigured) return <SetupScreen />;
   if (status === 'loading') return <LoadingScreen />;
-  if (status === 'recovery') return <ResetPasswordScreen />;
   if (status === 'signedOut' || !user) return <AuthScreen />;
   return (
     <DataProvider userId={user.id}>

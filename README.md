@@ -10,11 +10,16 @@ Today dashboard · habits with schedule-aware streaks · planner with natural-la
 ## Quick start
 ```powershell
 npm install
-copy .env.example .env.local   # then fill in your Supabase URL + publishable key
-npm run dev
-npm test
-npm run build                  # output in dist/
+npm run dev      # UI only (no API); sign-in needs the Cloudflare backend below
+npm test         # includes end-to-end tests of the API against a local SQLite "D1"
+npm run build    # output in dist/
 ```
-Run `supabase/migrations/20261022000000_init.sql` in the Supabase SQL Editor first (see the guide).
 
-Only the **public** Supabase URL and publishable key belong in `.env.local`. Never use a `service_role` / secret key in this app.
+## Backend: Cloudflare only
+- **Hosting:** Cloudflare Pages (project `daymark`), auto-deployed from `main`.
+- **API:** Pages Functions in `functions/api/[[path]].ts` → `server/app.ts` (accounts + sync).
+- **Database:** Cloudflare D1 `daymark-db`, bound to the Pages project as `DB`. Schema: `migrations/0001_init.sql`.
+- **Accounts:** email + password, session in an HttpOnly cookie. Sign in on every device with the same email to share your data.
+- Optional: set a Pages environment variable `ALLOWED_EMAILS` (comma-separated) to stop anyone else from creating an account.
+
+To test the full stack locally: `npm run build` then `npx wrangler pages dev dist --d1 DB=daymark-db` (apply `migrations/0001_init.sql` to the local D1 first with `npx wrangler d1 execute daymark-db --local --file migrations/0001_init.sql`).

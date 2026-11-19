@@ -1,12 +1,12 @@
 # How Daymark works
 
 ## Stack
-React + TypeScript + Vite, Tailwind CSS, Lucide icons, Recharts (Progress page only, loaded on demand), Supabase (Postgres, Auth, Row Level Security, optional Realtime), Cloudflare Pages hosting, a PWA service worker (vite-plugin-pwa).
+React + TypeScript + Vite, Tailwind CSS, Lucide icons, Recharts (Progress page only, loaded on demand), Cloudflare Pages (hosting) + Pages Functions (the API, `server/`) + Cloudflare D1 (SQLite database), a PWA service worker (vite-plugin-pwa).
 
 ## Local-first data
-The screen always reads from memory, which is loaded from **IndexedDB** (one database per user on the device). Every edit is applied immediately, saved to IndexedDB, and queued as a *pending mutation* (one per record, coalesced). A sync loop pushes the queue to Supabase, then pulls changes made elsewhere. The badge shows **Syncing / Synced / Offline / Sync failed**. localStorage is used only for tiny conveniences (the last user for offline start-up, reminders already shown today), never as the database.
+The screen always reads from memory, which is loaded from **IndexedDB** (one database per user on the device). Every edit is applied immediately, saved to IndexedDB, and queued as a *pending mutation* (one per record, coalesced). A sync loop pushes the queue to the Daymark API (`/api/data/...`), then pulls changes made elsewhere. The badge shows **Syncing / Synced / Offline / Sync failed**. localStorage is used only for tiny conveniences (the last user for offline start-up, reminders already shown today), never as the database.
 
-Triggers for sync: app start, coming back online, the app becoming visible, every 60 s while visible, and Realtime events (an accelerator only; sync is correct without it).
+Triggers for sync: app start, coming back online, the app becoming visible, and every 30 s while visible.
 
 ## Conflicts (two devices editing the same record)
 Each row has a server-bumped `version`. A push says “update where version = what I last saw”.
@@ -33,13 +33,15 @@ Dates are plain `YYYY-MM-DD` and times `HH:MM` (“floating”, no hidden UTC co
 XP is an **append-only ledger** keyed by `event_key`, so repeating an action can’t double-award. Daily caps (habits 80 XP, tasks 25 XP) stop gaming it. 13 badges, idempotent. All of it can be switched off in Settings; history is kept.
 
 ## Security
-- Browser code only ever contains the public URL and publishable key. No service-role or secret key anywhere.
-- RLS is enabled **and forced** on every table; policies allow only `auth.uid() = user_id`. A composite foreign key stops a row from referencing another user’s habit.
-- The XP and badge ledgers are insert-only (no update/delete grants).
-- Deletes are soft (tombstones) so deletions sync; private text is wiped on delete by a database trigger (and locally).
-- Account deletion uses a `SECURITY DEFINER` function that removes only the caller’s own auth user (cascading to their data). No admin key needed.
-- Passwords are handled by Supabase Auth only; nothing password-like is stored in app tables.
-
+- Accounts are email + password. Passwords are hashed with PBKDF2-SHA256 (random salt per user); sign-in is rate-limited per email and per IP, and gives the same answer for unknown emails and wrong passwords.
+- Sessions are random 256-bit tokens in an `HttpOnly; Secure; SameSite=Lax` cookie (`__Host-` prefixed), valid 90 days and refreshed while you use the app. Only a SHA-256 of each token is stored. Changing your password signs out your other devices.
+- Every API request must carry `X-Requested-With: daymark` (blocks cross-site request forgery) and JSON bodies.
+- Every query is scoped to the signed-in user's id on the server, which replaces Postgres Row Level Security. A completion can only reference the same user's habit.
+- All writes are validated on the server (`server/tables.ts`: types, lengths, allowed values, cross-field rules, per-user unique keys). Ids, owner, timestamps and versions are server-managed.
+- The XP and badge ledgers are insert-only.
+- Deletes are soft (tombstones) so deletions sync; private text is wiped on delete by the server (and locally). Deleting a habit tombstones its history.
+- Account deletion requires your password and removes your account, sessions and all records.
+- No password reset by email yet (needs a custom domain for Cloudflare Email Service).
 ## Reminders (honest version)
 In-app only: they show while Daymark is open (or reopened) within a window around the chosen time, respecting quiet hours, with an optional system notification when permitted. Nothing fires when the app is closed. That would need a push server.
 
@@ -47,4 +49,4 @@ In-app only: they show while Daymark is open (or reopened) within a window aroun
 Calendar integration; background/push notifications; any paid AI (the quick-add task parser is rule-based and runs on your device).
 
 ## Tests
-`npm test` runs: streak and schedule logic, date/time-zone helpers, the quick-add parser, XP and badges, merge rules, the sync engine against a fake two-device server (offline queue, conflicts, retries, duplicates), IndexedDB storage, user actions, export, response validation, and **real Postgres (PGlite) tests of the SQL and RLS** including cross-user isolation.
+`npm test` runs: streak and schedule logic, date/time-zone helpers, the quick-add parser, XP and badges, merge rules, the sync engine against a fake two-device server (offline queue, conflicts, retries, duplicates), IndexedDB storage, user actions, export, response validation, and **end-to-end API tests** (accounts, sessions, rate limits, validation, cross-user isolation, and two devices syncing through the real API) against Node's built-in SQLite standing in for D1.

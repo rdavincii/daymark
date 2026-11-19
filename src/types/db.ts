@@ -1,6 +1,6 @@
 /**
  * Row types: these mirror the database tables column-for-column (snake_case) so the
- * same object can be cached in IndexedDB, sent to Supabase and read back with no mapping.
+ * same object can be cached in IndexedDB, sent to the server and read back with no mapping.
  */
 import type { LocalDate } from '@/lib/dates';
 

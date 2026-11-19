@@ -39,8 +39,10 @@ export default function SettingsPage() {
   const [name, setName] = useState(profile.display_name);
   const [nameErr, setNameErr] = useState<string | null>(null);
   const [pw, setPw] = useState(''); const [pwErr, setPwErr] = useState<string | null>(null); const [pwBusy, setPwBusy] = useState(false);
+  const [curPw, setCurPw] = useState('');
   const [perm, setPerm] = useState(notificationSupport());
   const [del, setDel] = useState(''); const [delBusy, setDelBusy] = useState(false);
+  const [delPw, setDelPw] = useState('');
   const [delErr, setDelErr] = useState<string | null>(null);
 
   useEffect(() => { if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }); }, [hash]);
@@ -51,8 +53,8 @@ export default function SettingsPage() {
   };
   async function changePassword() {
     const e = validatePassword(pw); setPwErr(e); if (e) return;
-    setPwBusy(true); const r = await updatePassword(pw); setPwBusy(false);
-    if (r.error) setPwErr(r.error); else { setPw(''); toast('Password changed', { kind: 'success' }); }
+    setPwBusy(true); const r = await updatePassword(curPw, pw); setPwBusy(false);
+    if (r.error) setPwErr(r.error); else { setPw(''); setCurPw(''); toast('Password changed', { kind: 'success' }); }
   }
   const setReminder = (k: ReminderKind, patch: Partial<{ enabled: boolean; time: string }>) =>
     update({ reminders: { ...profile.reminders, [k]: { ...reminders[k], ...patch } } });
@@ -82,7 +84,7 @@ export default function SettingsPage() {
   }
   async function doDelete() {
     setDelBusy(true); setDelErr(null);
-    const r = await deleteAccount();
+    const r = await deleteAccount(delPw);
     setDelBusy(false);
     if (r.error) setDelErr(r.error);
   }
@@ -101,9 +103,12 @@ export default function SettingsPage() {
             <div className="flex-1"><TextInput label="Display name" value={name} error={nameErr} onChange={e => setName(e.target.value)} maxLength={60} /></div>
             <Button variant="secondary" onClick={saveName} disabled={name.trim() === profile.display_name}>Save</Button>
           </div>
-          <form className="flex gap-2 items-end" onSubmit={e => { e.preventDefault(); void changePassword(); }}>
-            <div className="flex-1"><TextInput label="New password" type="password" autoComplete="new-password" value={pw} error={pwErr} hint="At least 8 characters." onChange={e => setPw(e.target.value)} /></div>
-            <Button type="submit" variant="secondary" loading={pwBusy} disabled={!pw}>Change</Button>
+          <form className="space-y-3" onSubmit={e => { e.preventDefault(); void changePassword(); }}>
+            <TextInput label="Current password" type="password" autoComplete="current-password" value={curPw} onChange={e => setCurPw(e.target.value)} />
+            <div className="flex gap-2 items-end">
+              <div className="flex-1"><TextInput label="New password" type="password" autoComplete="new-password" value={pw} error={pwErr} hint="At least 8 characters. Signs out your other devices." onChange={e => setPw(e.target.value)} /></div>
+              <Button type="submit" variant="secondary" loading={pwBusy} disabled={!pw || !curPw}>Change</Button>
+            </div>
           </form>
         </Card>
       </Section>
@@ -237,8 +242,9 @@ export default function SettingsPage() {
           <div className="border-t border-line pt-4 space-y-3">
             <p className="font-semibold text-danger">Delete account</p>
             <p className="text-sm text-muted">Permanently deletes your account and all your habits, plans, gratitude, journal and check-ins from every device. This cannot be undone. Export first if you want a copy.</p>
+            <TextInput label="Your password" type="password" value={delPw} onChange={e => setDelPw(e.target.value)} autoComplete="current-password" />
             <TextInput label="Type DELETE to confirm" value={del} onChange={e => setDel(e.target.value)} autoComplete="off" error={delErr} />
-            <Button variant="danger" icon={<Trash2 size={18} />} disabled={del !== 'DELETE'} loading={delBusy} onClick={() => void doDelete()}>Delete my account</Button>
+            <Button variant="danger" icon={<Trash2 size={18} />} disabled={del !== 'DELETE' || !delPw} loading={delBusy} onClick={() => void doDelete()}>Delete my account</Button>
           </div>
         </Card>
       </Section>

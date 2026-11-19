@@ -1,19 +1,18 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { SyncEngine, type SyncStatus } from './engine';
 import { IdbStorage } from './storage';
-import { createSupabaseRemote } from './remote';
-import { supabase } from '@/lib/supabase';
+import { createHttpRemote } from './remote';
 import { useAuth } from '@/auth/AuthProvider';
 import type { TableMap, TableName } from '@/types/db';
 
 const EngineCtx = createContext<SyncEngine | null>(null);
 
-const POLL_MS = 60_000;
+const POLL_MS = 30_000;
 
 /**
  * Creates the data engine for the signed-in user and keeps it syncing:
- * at start-up, when the connection returns, when the app becomes visible again, every minute
- * while visible, and (optionally) the moment another device changes something (Realtime).
+ * at start-up, when the connection returns, when the app becomes visible again, and every
+ * 30 seconds while visible.
  */
 export function DataProvider({ userId, children }: { userId: string; children: ReactNode }) {
   const auth = useAuth();
@@ -25,7 +24,7 @@ export function DataProvider({ userId, children }: { userId: string; children: R
     const storage = new IdbStorage(userId);
     const eng = new SyncEngine({
       userId, storage,
-      remote: supabase ? createSupabaseRemote(supabase) : failRemote,
+      remote: createHttpRemote(),
     });
 
     eng.init().then(() => {
@@ -43,26 +42,12 @@ export function DataProvider({ userId, children }: { userId: string; children: R
     document.addEventListener('visibilitychange', onVisible);
     const poll = window.setInterval(() => { if (document.visibilityState === 'visible') eng.requestSync(0); }, POLL_MS);
 
-    // Realtime: when another device saves, pull straight away. Purely an accelerator: if it is
-    // unavailable, the polling above still keeps devices in step.
-    let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
-    if (supabase) {
-      try {
-        channel = supabase.channel(`daymark-${userId}`);
-        for (const t of ['habits', 'habit_completions', 'plans', 'gratitude_entries', 'journal_entries', 'daily_checkins', 'profiles'] as const) {
-          channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => eng.requestSync(300));
-        }
-        channel.subscribe();
-      } catch { channel = null; }
-    }
-
     return () => {
       disposed = true;
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onVisible);
       window.clearInterval(poll);
-      if (channel && supabase) void supabase.removeChannel(channel);
       // Explicit sign-out: erase this device's copy of the account. Otherwise just close.
       if (auth.wipeRequested.current === userId) {
         auth.wipeRequested.current = null;
@@ -86,13 +71,6 @@ export function DataProvider({ userId, children }: { userId: string; children: R
   if (!engine) return <LoadingScreen />;
   return <EngineCtx.Provider value={engine}>{children}</EngineCtx.Provider>;
 }
-
-const failRemote = {
-  async insert() { return { ok: false as const, error: { kind: 'auth' as const, message: 'Not connected' } }; },
-  async update() { return { ok: false as const, error: { kind: 'auth' as const, message: 'Not connected' } }; },
-  async fetchById() { return { ok: false as const, error: { kind: 'auth' as const, message: 'Not connected' } }; },
-  async pull() { return { ok: false as const, error: { kind: 'auth' as const, message: 'Not connected' } }; },
-};
 
 export function LoadingScreen() {
   return (

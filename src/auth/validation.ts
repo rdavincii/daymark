@@ -22,11 +22,21 @@ export function validateDisplayName(name: string): string | null {
   return null;
 }
 
-/** Turn Supabase / network errors into plain language. Never echoes technical detail to the user. */
+/** Messages the Daymark API writes for people (safe to show as-is), keyed by error code. */
+const SERVER_MESSAGE_CODES = new Set([
+  'invalid_email', 'weak_password', 'signup_closed', 'email_taken', 'invalid_credentials',
+  'wrong_password', 'rate_limited', 'PGRST301', 'no_database',
+]);
+
+/** Turn API / network errors into plain language. Never echoes technical detail to the user. */
 export function friendlyAuthError(err: unknown): string {
-  const raw = (err as { message?: string } | null)?.message ?? String(err ?? '');
+  const e = err as { message?: string; code?: string; status?: number } | null;
+  const raw = e?.message ?? String(err ?? '');
   const m = raw.toLowerCase();
-  if (/failed to fetch|network|load failed|fetch failed|timeout/.test(m)) return 'Can’t reach the server. Check your connection and try again.';
+  if (err instanceof TypeError || /failed to fetch|network|load failed|fetch failed|timeout/.test(m)) return 'Can’t reach the server. Check your connection and try again.';
+  if (e?.code && SERVER_MESSAGE_CODES.has(e.code) && raw) return raw;
+  if (e?.status === 429) return 'Too many attempts. Please wait a few minutes and try again.';
+  if (e?.status !== undefined && e.status >= 500) return 'The server is having trouble right now. Please try again in a moment.';
   if (m.includes('invalid login credentials')) return 'Email or password is incorrect.';
   if (m.includes('email not confirmed')) return 'Please confirm your email first. Check your inbox for the link we sent.';
   if (m.includes('user already registered') || m.includes('already been registered')) return 'An account with this email already exists. Try signing in instead.';

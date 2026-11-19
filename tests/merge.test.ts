@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { threeWayMerge, deepEqual } from '@/data/merge';
-import { TABLE_CONFIG, normalizeRow } from '@/data/schema';
-import { TABLES } from '@/types/db';
-import { readFileSync } from 'node:fs';
+import { normalizeRow } from '@/data/schema';
 
 describe('threeWayMerge', () => {
   const base = { id: 'x', version: 1, title: 'Buy milk', notes: null, priority: 0, status: 'open' };
@@ -71,27 +69,7 @@ describe('threeWayMerge', () => {
   });
 });
 
-describe('table config stays in step with the SQL migration', () => {
-  const sql = readFileSync('supabase/migrations/20261022000000_init.sql', 'utf8');
-  it('every synced table exists in the migration with RLS enabled', () => {
-    for (const t of TABLES) {
-      expect(sql).toContain(`create table public.${t} (`);
-      expect(sql).toMatch(new RegExp(`alter table public\\.${t}\\s+enable row level security`));
-      expect(sql).toMatch(new RegExp(`alter table public\\.${t}\\s+force row level security`));
-    }
-  });
-  it('every append-only table has no update/delete policy', () => {
-    for (const t of TABLES.filter(t => TABLE_CONFIG[t].appendOnly)) {
-      const short = t === 'xp_events' ? 'xp_events' : t;
-      expect(sql).not.toMatch(new RegExp(`create policy "${short}_(update|delete)_own"`));
-    }
-  });
-  it('every wiped column exists on its table', () => {
-    for (const t of TABLES) {
-      const block = sql.split(`create table public.${t} (`)[1]!.split(');')[0]!;
-      for (const col of Object.keys(TABLE_CONFIG[t].wipe)) expect(block, `${t}.${col}`).toMatch(new RegExp(`\\b${col}\\b`));
-    }
-  });
+describe('row normalisation', () => {
   it('normalises time and timestamp columns from the API', () => {
     expect(normalizeRow('plans', { start_time: '10:00:00', end_time: null, completed_at: '2026-10-22T10:00:00.123456+00:00' }))
       .toEqual({ start_time: '10:00', end_time: null, completed_at: '2026-10-22T10:00:00.123Z' });

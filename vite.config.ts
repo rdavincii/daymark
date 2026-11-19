@@ -38,6 +38,8 @@ export default defineConfig({
         // User data is NOT cached by the service worker - it lives in IndexedDB.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
+        // API calls must always reach the server, never the cached app shell.
+        navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
       },
     }),

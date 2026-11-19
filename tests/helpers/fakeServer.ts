@@ -1,5 +1,5 @@
 /**
- * An in-memory stand-in for the Supabase database that behaves like the real one where it
+ * An in-memory stand-in for the server database that behaves like the real one where it
  * matters for sync: versions bump on update, ids and natural keys are unique, deletes wipe
  * private content, constraint violations are rejected, and the network can fail.
  */
