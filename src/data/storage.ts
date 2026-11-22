@@ -8,7 +8,8 @@ import { TABLES, type TableName } from '@/types/db';
 import type { AnyRow } from './merge';
 import type { ConflictRecord, Mutation, Snapshot, Storage, StorageOp } from './types';
 
-const DB_VERSION = 1;
+// v2 added the workout tables. Upgrades create only the stores that are missing, so v1 data is untouched.
+const DB_VERSION = 2;
 export const dbNameFor = (userId: string) => `daymark-${userId}`;
 
 export class IdbStorage implements Storage {
@@ -18,11 +19,12 @@ export class IdbStorage implements Storage {
   private db(): Promise<IDBPDatabase> {
     this.dbp ??= openDB(dbNameFor(this.userId), DB_VERSION, {
       upgrade(db) {
-        for (const t of TABLES) db.createObjectStore(t, { keyPath: 'id' });
-        db.createObjectStore('mutations', { keyPath: 'key' });
-        db.createObjectStore('conflicts', { keyPath: 'id' });
-        db.createObjectStore('meta');
-        db.createObjectStore('drafts');
+        const has = (n: string) => db.objectStoreNames.contains(n);
+        for (const t of TABLES) if (!has(t)) db.createObjectStore(t, { keyPath: 'id' });
+        if (!has('mutations')) db.createObjectStore('mutations', { keyPath: 'key' });
+        if (!has('conflicts')) db.createObjectStore('conflicts', { keyPath: 'id' });
+        if (!has('meta')) db.createObjectStore('meta');
+        if (!has('drafts')) db.createObjectStore('drafts');
       },
     });
     return this.dbp;

@@ -14,8 +14,10 @@ import {
 } from '@/lib/xp';
 import { entryStreak, isScheduled, streaks, type Completion } from '@/lib/streaks';
 import { toast } from '@/lib/toast';
+import { parseLog, sessionTotals, type LoggedExercise } from '@/lib/workout/analysis';
+import type { RoutineDay } from '@/lib/workout/catalog';
 import type {
-  DailyCheckin, GratitudeEntry, Habit, HabitCategory, FrequencyType, Plan, PlanKind, Recurrence,
+  DailyCheckin, GratitudeEntry, Habit, HabitCategory, FrequencyType, Plan, PlanKind, Recurrence, WorkoutSession,
 } from '@/types/db';
 
 export interface Ctx {
@@ -332,6 +334,79 @@ export function finishEvening(ctx: Ctx, date: LocalDate): void {
 }
 
 // ===========================================================================
+// Workouts
+// ===========================================================================
+export interface RoutineInput { name: string; days: RoutineDay[] }
+
+export function validateRoutine(i: RoutineInput): string | null {
+  const name = i.name.trim();
+  if (!name) return 'Give your routine a name.';
+  if (name.length > 60) return 'Keep the name under 60 characters.';
+  if (i.days.length === 0) return 'Add at least one day.';
+  if (i.days.length > 7) return 'A routine can have up to 7 days.';
+  if (i.days.some(d => !d.name.trim())) return 'Every day needs a name.';
+  return null;
+}
+
+const routineDays = (days: RoutineDay[]) => ({
+  days: days.map((d, i) => ({ key: d.key || `day${i + 1}`, name: d.name.trim().slice(0, 40), exercises: [...new Set(d.exercises)].slice(0, 20) })),
+});
+
+/** The first routine you create becomes the active one; later ones are switched on explicitly. */
+export function createRoutine(ctx: Ctx, input: RoutineInput) {
+  const first = ctx.engine.rows('workout_routines').length === 0;
+  return ctx.engine.upsert('workout_routines', uuid(), {}, { name: input.name.trim(), active: first, days: routineDays(input.days) });
+}
+export function updateRoutine(ctx: Ctx, id: string, input: RoutineInput): void {
+  ctx.engine.upsert('workout_routines', id, { name: input.name.trim(), days: routineDays(input.days) });
+}
+export function setActiveRoutine(ctx: Ctx, id: string): void {
+  for (const r of ctx.engine.rows('workout_routines')) if (r.active !== (r.id === id)) ctx.engine.upsert('workout_routines', r.id, { active: r.id === id });
+}
+export const deleteRoutine = (ctx: Ctx, id: string) => ctx.engine.remove('workout_routines', id);
+
+const SESSION_DEFAULTS = { local_date: '', title: '', routine_id: null, day_key: null, log: {}, note: null, duration_min: null, finished_at: null };
+
+/** Keep only well-formed sets so the stored log is always something the analysis can read. */
+function cleanExercises(list: LoggedExercise[]): LoggedExercise[] {
+  return parseLog({ exercises: list }).map(e => ({ ...e, sets: e.sets.map(s => ({ reps: s.reps, kg: Math.round(s.kg * 100) / 100 })) }));
+}
+
+export function startWorkout(ctx: Ctx, input: { title: string; date?: LocalDate; routine_id?: string | null; day_key?: string | null; exercises?: LoggedExercise[] }): WorkoutSession {
+  return ctx.engine.upsert('workout_sessions', uuid(), {}, {
+    ...SESSION_DEFAULTS, local_date: input.date ?? ctx.today, title: input.title.trim().slice(0, 80) || 'Workout',
+    routine_id: input.routine_id ?? null, day_key: input.day_key ?? null, log: { exercises: cleanExercises(input.exercises ?? []) },
+  });
+}
+
+export function saveWorkoutLog(ctx: Ctx, id: string, exercises: LoggedExercise[], extra: { title?: string; note?: string | null } = {}): void {
+  const patch: Record<string, unknown> = { log: { exercises: cleanExercises(exercises) } };
+  if (extra.title !== undefined) patch.title = extra.title.trim().slice(0, 80) || 'Workout';
+  if (extra.note !== undefined) patch.note = clean(extra.note);
+  ctx.engine.upsert('workout_sessions', id, patch);
+}
+
+/** Mark the workout finished. XP is awarded once per workout and only if at least one set was logged. */
+export function finishWorkout(ctx: Ctx, id: string, durationMin: number | null = null): boolean {
+  const s = ctx.engine.get('workout_sessions', id);
+  if (!s || s.deleted_at) return false;
+  const logged = sessionTotals(toSessionData(s)).sets > 0;
+  if (!logged) return false;
+  const mins = durationMin !== null && Number.isFinite(durationMin) ? Math.min(1440, Math.max(0, Math.round(durationMin))) : null;
+  ctx.engine.upsert('workout_sessions', id, { finished_at: nowIso(), duration_min: mins });
+  awardXp(ctx, { event_key: xpKey.workout(id), kind: 'workout', xp: XP_VALUES.workout, local_date: s.local_date });
+  refreshAchievements(ctx);
+  return true;
+}
+
+export const reopenWorkout = (ctx: Ctx, id: string) => ctx.engine.upsert('workout_sessions', id, { finished_at: null });
+export const deleteWorkout = (ctx: Ctx, id: string) => ctx.engine.remove('workout_sessions', id);
+
+export function toSessionData(s: WorkoutSession) {
+  return { id: s.id, local_date: s.local_date, title: s.title, day_key: s.day_key, exercises: parseLog(s.log), finished: !!s.finished_at };
+}
+
+// ===========================================================================
 // Achievements and weekly goal
 // ===========================================================================
 export function datesWithGratitude(engine: SyncEngine): Set<LocalDate> {
@@ -381,6 +456,7 @@ export function refreshAchievements(ctx: Ctx): void {
     hadPerfectDay: perfect,
     weeklyGoalMet: weeklyMet,
     level: levelForXp(totalXp(ctx)),
+    workoutsFinished: engine.rows('workout_sessions').filter(s => s.finished_at && sessionTotals(toSessionData(s)).sets > 0).length,
   });
 
   const have = new Set(engine.rows('achievements').map(a => a.key));

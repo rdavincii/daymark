@@ -132,7 +132,7 @@ export interface DailyCheckin extends OwnedRow {
   evening_completed_at: string | null;
 }
 
-export type XpKind = 'habit' | 'gratitude' | 'journal' | 'checkin_morning' | 'checkin_evening' | 'plan' | 'weekly_goal' | 'milestone';
+export type XpKind = 'habit' | 'gratitude' | 'journal' | 'checkin_morning' | 'checkin_evening' | 'plan' | 'weekly_goal' | 'milestone' | 'workout';
 export interface XpEvent extends Omit<OwnedRow, 'deleted_at'> {
   event_key: string;
   kind: XpKind;
@@ -146,6 +146,24 @@ export interface Achievement extends Omit<OwnedRow, 'deleted_at'> {
   deleted_at?: null;
 }
 
+export interface WorkoutRoutine extends OwnedRow {
+  name: string;
+  active: boolean;
+  /** { days: RoutineDay[] } - read through parseRoutineDays(), never trusted directly */
+  days: Record<string, unknown>;
+}
+export interface WorkoutSession extends OwnedRow {
+  local_date: LocalDate;
+  title: string;
+  routine_id: string | null;
+  day_key: string | null;
+  /** { exercises: LoggedExercise[] } - read through parseLog(), never trusted directly */
+  log: Record<string, unknown>;
+  note: string | null;
+  duration_min: number | null;
+  finished_at: string | null;
+}
+
 /** Every synced table, with its row type. */
 export interface TableMap {
   profiles: Profile;
@@ -157,9 +175,11 @@ export interface TableMap {
   daily_checkins: DailyCheckin;
   xp_events: XpEvent;
   achievements: Achievement;
+  workout_routines: WorkoutRoutine;
+  workout_sessions: WorkoutSession;
 }
 export type TableName = keyof TableMap;
 export const TABLES: TableName[] = [
   'profiles', 'habits', 'habit_completions', 'plans', 'gratitude_entries',
-  'journal_entries', 'daily_checkins', 'xp_events', 'achievements',
+  'journal_entries', 'daily_checkins', 'xp_events', 'achievements', 'workout_routines', 'workout_sessions',
 ];

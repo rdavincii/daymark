@@ -45,6 +45,19 @@ XP is an **append-only ledger** keyed by `event_key`, so repeating an action can
 ## Reminders (honest version)
 In-app only: they show while Daymark is open (or reopened) within a window around the chosen time, respecting quiet hours, with an optional system notification when permitted. Nothing fires when the app is closed. That would need a push server.
 
+## Workouts
+
+Two synced tables, `workout_routines` (a rotation of days, each a list of exercises) and `workout_sessions` (one workout; the sets live in a JSON `log`). The server only size-checks the JSON, so the app reads it through `parseLog` / `parseRoutineDays`, which drop anything malformed.
+
+All the rules are pure functions in `src/lib/workout/` (`catalog.ts` = muscles, exercises, templates; `analysis.ts` = the logic) and are covered by `tests/workout.test.ts`:
+
+- **Volume:** a working set counts 1 for the primary muscle and 0.5 for each secondary muscle, over a rolling 7 days.
+- **Rotation:** with a routine, the next day follows the last routine day you trained. If more than half of that day's muscles are still inside their recovery window, a better-fitting group is offered. Without a routine, it picks the rested group furthest behind its weekly range.
+- **Suggestions:** double progression. Reach the top of the exercise's rep range on every working set, then add weight and restart at the bottom. Three flat sessions or repeated misses suggest a deload. The set count nudges up or down against the muscle's weekly range.
+- Recovery hours, weekly set ranges and rep ranges are rules of thumb, not medical advice.
+
+IndexedDB moved to version 2 to add the two stores; the upgrade only creates missing stores, so existing data is untouched (tested).
+
 ## Not implemented
 Calendar integration; background/push notifications; any paid AI (the quick-add task parser is rule-based and runs on your device).
 

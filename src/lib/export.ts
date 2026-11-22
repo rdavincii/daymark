@@ -23,6 +23,7 @@ export const CSV_COLUMNS: Record<string, string[]> = {
   plans: ['title', 'notes', 'kind', 'plan_date', 'start_time', 'end_time', 'priority', 'category', 'status', 'completed_at', 'recurrence'],
   gratitude_entries: ['local_date', 'grateful_1', 'grateful_2', 'grateful_3', 'person', 'happy_moment', 'learned', 'achievement', 'free_text'],
   journal_entries: ['local_date', 'title', 'body', 'mood'],
+  workout_sessions: ['local_date', 'title', 'day_key', 'duration_min', 'note', 'finished_at', 'log'],
   daily_checkins: ['local_date', 'morning_mood', 'morning_priority', 'morning_meaningful', 'morning_remember', 'evening_mood', 'evening_went_well', 'evening_improve', 'evening_tomorrow'],
 };
 

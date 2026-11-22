@@ -6,7 +6,8 @@
 
 export type TableName =
   | 'profiles' | 'habits' | 'habit_completions' | 'plans' | 'gratitude_entries'
-  | 'journal_entries' | 'daily_checkins' | 'xp_events' | 'achievements';
+  | 'journal_entries' | 'daily_checkins' | 'xp_events' | 'achievements'
+  | 'workout_routines' | 'workout_sessions';
 
 type Base = { nullable?: boolean; default?: unknown | (() => unknown) };
 export type Col =
@@ -176,11 +177,39 @@ export const TABLES: Record<TableName, TableSpec> = {
     naturalKey: r => String(r.local_date),
   },
 
+  // A training split: the days of the rotation and the exercises planned on each.
+  // days = { days: [{ key, name, muscles: MuscleId[], exercises: string[] }] } (shape is read defensively by the app)
+  workout_routines: {
+    hasUserId: true, appendOnly: false, wipe: { name: 'deleted', days: {} },
+    cols: {
+      name: { t: 'text', min: 1, max: 60 },
+      active: { t: 'bool', default: false },
+      days: { t: 'json', maxBytes: 16384, default: () => ({}) },
+      deleted_at: deleted,
+    },
+  },
+
+  // One workout. log = { exercises: [{ ex, name?, primary?, secondary?, sets: [{ reps, kg }] }] }
+  workout_sessions: {
+    hasUserId: true, appendOnly: false, wipe: { title: 'deleted', note: null, log: {} },
+    cols: {
+      local_date: { t: 'date' },
+      title: { t: 'text', min: 1, max: 80 },
+      routine_id: { t: 'uuid', nullable: true, default: null },
+      day_key: text(40),
+      log: { t: 'json', maxBytes: 65536, default: () => ({}) },
+      note: text(1000),
+      duration_min: { t: 'int', min: 0, max: 1440, nullable: true, default: null },
+      finished_at: tsNull,
+      deleted_at: deleted,
+    },
+  },
+
   xp_events: {
     hasUserId: true, appendOnly: true, wipe: {},
     cols: {
       event_key: { t: 'text', min: 1, max: 200 },
-      kind: { t: 'text', oneOf: ['habit', 'gratitude', 'journal', 'checkin_morning', 'checkin_evening', 'plan', 'weekly_goal', 'milestone'] },
+      kind: { t: 'text', oneOf: ['habit', 'gratitude', 'journal', 'checkin_morning', 'checkin_evening', 'plan', 'weekly_goal', 'milestone', 'workout'] },
       xp: { t: 'int', min: 0, max: 100 },
       local_date: { t: 'date' },
     },

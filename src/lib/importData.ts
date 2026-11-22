@@ -37,7 +37,7 @@ export interface ImportPlan {
 export class ImportError extends Error {}
 
 /** Order matters: habits before their completions. */
-const ORDER: TableName[] = ['habits', 'habit_completions', 'plans', 'gratitude_entries', 'journal_entries', 'daily_checkins', 'xp_events', 'achievements'];
+const ORDER: TableName[] = ['habits', 'habit_completions', 'plans', 'gratitude_entries', 'journal_entries', 'daily_checkins', 'workout_routines', 'workout_sessions', 'xp_events', 'achievements'];
 const PROFILE_FIELDS = ['display_name', 'tz_mode', 'timezone', 'week_start', 'theme', 'date_format', 'time_format', 'gamification_enabled', 'weekly_goal_days', 'reminders', 'prompts', 'onboarding'];
 
 type Row = Record<string, unknown>;
@@ -109,6 +109,10 @@ export function planImport(text: string, userId: string): ImportPlan {
   }
   const mapPlan = (old: string) => planMap.get(old) ?? imported('plans', old);
 
+  const routineMap = new Map<string, string>();
+  for (const r of tables.workout_routines ?? []) { const id = str(r.id); if (id) routineMap.set(id, imported('workout_routines', id)); }
+  const sessionMap = (old: string) => imported('workout_sessions', old);
+
   const add = (table: TableName, id: string, fields: Row) => {
     items.push({ table, id, fields, defaults: defaultsFor(table, fields) });
     counts[table] = (counts[table] ?? 0) + 1;
@@ -125,6 +129,13 @@ export function planImport(text: string, userId: string): ImportPlan {
       switch (table) {
         case 'habits': id = oldId && mapHabit(oldId); break;
         case 'journal_entries': id = oldId && imported(table, oldId); break;
+        case 'workout_routines': id = (oldId && routineMap.get(oldId)) || null; break;
+        case 'workout_sessions': {
+          id = oldId && sessionMap(oldId);
+          const rid = str(row.routine_id);
+          row.routine_id = rid ? routineMap.get(rid) ?? null : null;   // a routine that is not in the file is simply unlinked
+          break;
+        }
         case 'plans':
           id = oldId && mapPlan(oldId);
           if (str(row.series_id)) row.series_id = mapSeries(row.series_id as string);
@@ -142,8 +153,10 @@ export function planImport(text: string, userId: string): ImportPlan {
           let key = str(row.event_key); if (!key) break;
           const hm = /^habit:([^:]+):(.+)$/.exec(key);
           const pm = /^plan:(.+)$/.exec(key);
+          const wm = /^workout:(.+)$/.exec(key);
           if (hm) key = `habit:${mapHabit(hm[1]!)}:${hm[2]}`;
           else if (pm) key = `plan:${mapPlan(pm[1]!)}`;
+          else if (wm) key = `workout:${sessionMap(wm[1]!)}`;
           row.event_key = key;
           id = stableId(userId, 'xp', key);
           break;
@@ -175,5 +188,5 @@ export function planImport(text: string, userId: string): ImportPlan {
 export const IMPORT_LABELS: Record<TableName, string> = {
   profiles: 'settings', habits: 'habits', habit_completions: 'habit check-ins', plans: 'plans',
   gratitude_entries: 'gratitude entries', journal_entries: 'journal entries', daily_checkins: 'daily check-ins',
-  xp_events: 'XP events', achievements: 'achievements',
+  xp_events: 'XP events', achievements: 'achievements', workout_routines: 'workout routines', workout_sessions: 'workouts',
 };

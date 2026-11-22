@@ -39,6 +39,8 @@ export const TABLE_CONFIG: Record<TableName, TableConfig> = {
   },
   xp_events: { ...NONE, wipe: {}, appendOnly: true },
   achievements: { ...NONE, wipe: {}, appendOnly: true },
+  workout_routines: { ...NONE, wipe: { name: 'deleted', days: {} } },
+  workout_sessions: { ...NONE, wipe: { title: 'deleted', note: null, log: {} }, timestampColumns: ['finished_at'] },
 };
 
 /** Columns the database controls. Never sent as part of a patch, never merged. */
