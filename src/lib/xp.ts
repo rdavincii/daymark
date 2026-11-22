@@ -19,12 +19,14 @@ export const XP_VALUES = {
   checkin_evening: 15,
   plan: 5,
   weekly_goal: 40,
+  workout: 20,
 } as const;
 
 /** Maximum XP of each kind that can be earned per calendar day. */
 export const DAILY_CAPS: Partial<Record<XpKind, number>> = {
   habit: 80,
   plan: 25,
+  workout: 40,
 };
 
 export const MIN_JOURNAL_CHARS = 20;
@@ -39,6 +41,7 @@ export const keys = {
   checkinEvening: (d: LocalDate) => `checkin_evening:${d}`,
   plan: (planId: string) => `plan:${planId}`,
   weeklyGoal: (weekStart: LocalDate) => `weekly_goal:${weekStart}`,
+  workout: (sessionId: string) => `workout:${sessionId}`,
 };
 
 export interface LedgerEntry { event_key: string; kind: XpKind; xp: number; local_date: LocalDate }
@@ -105,6 +108,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { key: 'perfect_day', title: 'Full house', description: 'Complete every habit scheduled for a day (3 or more habits).', icon: 'check-check' },
   { key: 'weekly_goal', title: 'Goal met', description: 'Meet your weekly consistency goal.', icon: 'target' },
   { key: 'level_5', title: 'Rooted', description: 'Reach level 5.', icon: 'sprout' },
+  { key: 'first_workout', title: 'First rep', description: 'Finish your first workout.', icon: 'dumbbell' },
+  { key: 'workouts_10', title: 'Iron habit', description: 'Finish 10 workouts.', icon: 'dumbbell' },
 ];
 
 export interface AchievementContext {
@@ -117,6 +122,7 @@ export interface AchievementContext {
   hadPerfectDay: boolean;
   weeklyGoalMet: boolean;
   level: number;
+  workoutsFinished?: number;
 }
 
 export function earnedAchievementKeys(c: AchievementContext): string[] {
@@ -134,6 +140,8 @@ export function earnedAchievementKeys(c: AchievementContext): string[] {
   if (c.hadPerfectDay) out.push('perfect_day');
   if (c.weeklyGoalMet) out.push('weekly_goal');
   if (c.level >= 5) out.push('level_5');
+  if ((c.workoutsFinished ?? 0) >= 1) out.push('first_workout');
+  if ((c.workoutsFinished ?? 0) >= 10) out.push('workouts_10');
   return out;
 }
 

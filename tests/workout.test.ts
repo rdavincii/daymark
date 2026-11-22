@@ -1,0 +1,328 @@
+import 'fake-indexeddb/auto';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openDB } from 'idb';
+import { FakeServer, makeDevice, USER, type Device } from './helpers/fakeServer';
+import * as A from '@/data/actions';
+import { IdbStorage, dbNameFor } from '@/data/storage';
+import { TABLES } from '@/types/db';
+import { planImport } from '@/lib/importData';
+import { buildJson } from '@/lib/export';
+import { stableId } from '@/lib/uuid';
+import { XP_VALUES } from '@/lib/xp';
+import {
+  analyze, estimate1RM, exerciseTrends, lastTrained, parseLog, parseRoutineDays, recovery, setsPerMuscle, suggestNext, suggestProgression,
+  type LoggedExercise, type SessionData,
+} from '@/lib/workout/analysis';
+import { EXERCISES, MUSCLES, TEMPLATES, dayMuscles } from '@/lib/workout/catalog';
+
+const TODAY = '2026-11-22';
+let n = 0;
+const sess = (date: string, exercises: LoggedExercise[], over: Partial<SessionData> = {}): SessionData =>
+  ({ id: `s${String(++n).padStart(3, '0')}`, local_date: date, title: 'W', day_key: null, exercises, finished: true, ...over });
+const sets = (count: number, reps: number, kg: number) => Array.from({ length: count }, () => ({ reps, kg }));
+const ex = (id: string, s: { reps: number; kg: number }[]): LoggedExercise => ({ ex: id, sets: s });
+
+describe('catalog', () => {
+  it('every exercise points at real muscles and has a sane rep range', () => {
+    const ids = new Set(MUSCLES.map(m => m.id));
+    for (const e of EXERCISES) {
+      expect(ids.has(e.primary), e.id).toBe(true);
+      for (const s of e.secondary) expect(ids.has(s), e.id).toBe(true);
+      expect(e.reps[0]).toBeLessThan(e.reps[1]);
+    }
+    expect(new Set(EXERCISES.map(e => e.id)).size).toBe(EXERCISES.length);
+  });
+  it('every template exercise exists and every muscle is covered by some exercise', () => {
+    for (const t of TEMPLATES) for (const d of t.days) { expect(d.exercises.length).toBeGreaterThan(0); expect(dayMuscles(d).length).toBeGreaterThan(0); }
+    const all = new Set(TEMPLATES.flatMap(t => t.days.flatMap(d => d.exercises)));
+    for (const id of all) expect(EXERCISES.some(e => e.id === id), id).toBe(true);
+    for (const m of MUSCLES) expect(EXERCISES.some(e => e.primary === m.id), m.id).toBe(true);
+  });
+});
+
+describe('reading stored logs (untrusted JSON)', () => {
+  it('drops malformed exercises and sets instead of throwing', () => {
+    const out = parseLog({ exercises: [
+      null, 'x', { ex: 5 }, { ex: '' },
+      { ex: 'bench-press', sets: [{ reps: 5, kg: 60 }, { reps: -1, kg: 5 }, { reps: 2.5, kg: 5 }, { reps: 'a', kg: 1 }, null, { reps: 1e9, kg: 1 }] },
+    ] });
+    expect(out).toEqual([{ ex: 'bench-press', sets: [{ reps: 5, kg: 60 }] }]);
+    expect(parseLog(null)).toEqual([]);
+    expect(parseLog({ exercises: 'nope' })).toEqual([]);
+  });
+  it('reads routine days defensively and ignores unknown exercises', () => {
+    expect(parseRoutineDays({ days: [{ key: 'a', name: 'A', exercises: ['bench-press', 'made-up', 7] }, { key: 1 }, null] }))
+      .toEqual([{ key: 'a', name: 'A', exercises: ['bench-press'] }]);
+    expect(parseRoutineDays(undefined)).toEqual([]);
+  });
+});
+
+describe('volume and recovery', () => {
+  it('counts primary sets fully and secondary sets by half', () => {
+    const w = setsPerMuscle([sess(TODAY, [ex('bench-press', sets(4, 8, 60))])], TODAY, TODAY);
+    expect(w.chest).toBe(4);
+    expect(w.shoulders).toBe(2);
+    expect(w.triceps).toBe(2);
+    expect(w.quads).toBe(0);
+  });
+  it('ignores empty sets and custom exercises without a muscle, uses the muscle when given', () => {
+    const w = setsPerMuscle([sess(TODAY, [ex('bench-press', [{ reps: 0, kg: 0 }]), { ex: 'custom:mystery', sets: sets(3, 10, 5) }, { ex: 'custom:cable fly 2', primary: 'chest', sets: sets(3, 10, 5) }])], TODAY, TODAY);
+    expect(w.chest).toBe(3);
+  });
+  it('a muscle that only got a single secondary set is not "trained"', () => {
+    const last = lastTrained([sess('2026-11-20', [ex('bench-press', sets(1, 8, 60))])], TODAY);
+    expect(last.chest).toBe('2026-11-20');
+    expect(last.triceps).toBeUndefined();
+  });
+  it('recovery time depends on the muscle', () => {
+    expect(recovery('quads', '2026-11-20', TODAY)).toEqual({ daysSince: 2, readyInDays: 1 });
+    expect(recovery('quads', '2026-11-19', TODAY).readyInDays).toBe(0);
+    expect(recovery('abs', TODAY, TODAY).readyInDays).toBe(1);
+    expect(recovery('chest', undefined, TODAY)).toEqual({ daysSince: null, readyInDays: 0 });
+  });
+});
+
+describe('depth analysis', () => {
+  it('says there is not enough data until three sessions in four weeks', () => {
+    const a = analyze([sess('2026-11-20', [ex('bench-press', sets(3, 8, 60))])], TODAY);
+    expect(a.enough).toBe(false);
+    expect(a.insights.map(i => i.id)).toEqual(['need-data']);
+  });
+  it('flags push-heavy training and neglected muscles', () => {
+    const push = (d: string) => sess(d, [ex('bench-press', sets(5, 8, 60)), ex('overhead-press', sets(4, 8, 40))]);
+    const a = analyze([push('2026-11-10'), push('2026-11-14'), push('2026-11-18')], TODAY);
+    expect(a.enough).toBe(true);
+    expect(a.insights.find(i => i.id === 'push-pull')?.level).toBe('warn');
+    expect(a.insights.find(i => i.id === 'neglected')?.text).toMatch(/quads/);
+    expect(a.muscles.find(m => m.id === 'chest')!.status).toBe('low');   // only the last session falls inside the 7-day window
+    expect(a.muscles.find(m => m.id === 'lats')!.status).toBe('none');
+  });
+  it('compares this week with the three weeks before it', () => {
+    const before = [sess('2026-11-02', [ex('back-squat', sets(10, 5, 100))]), sess('2026-11-09', [ex('back-squat', sets(10, 5, 100))]), sess('2026-11-13', [ex('back-squat', sets(10, 5, 100))])];
+    const now = sess('2026-11-21', [ex('back-squat', sets(2, 5, 100))]);
+    const q = analyze([...before, now], TODAY).muscles.find(m => m.id === 'quads')!;
+    expect(q.avgSets).toBeGreaterThan(q.weekSets);
+    expect(q.trend).toBe('down');
+  });
+  it('ignores sessions dated in the future', () => {
+    const a = analyze([sess('2026-12-30', [ex('bench-press', sets(20, 8, 60))])], TODAY);
+    expect(a.muscles.find(m => m.id === 'chest')!.weekSets).toBe(0);
+  });
+});
+
+describe('rotation: what to train next', () => {
+  const days = TEMPLATES[0]!.days; // push, pull, legs
+
+  it('starts at day one, then follows the rotation', () => {
+    expect(suggestNext([], days, TODAY)).toMatchObject({ kind: 'routine', title: 'Push' });
+    const afterPush = suggestNext([sess('2026-11-19', [ex('bench-press', sets(4, 8, 60))], { day_key: 'push' })], days, TODAY);
+    expect(afterPush.title).toBe('Pull');
+    const afterLegs = suggestNext([sess('2026-11-19', [ex('back-squat', sets(4, 8, 60))], { day_key: 'legs' })], days, TODAY);
+    expect(afterLegs.title).toBe('Push');
+  });
+  it('warns and offers a better option when the next day hits muscles that are still recovering', () => {
+    const next = suggestNext([
+      sess('2026-11-21', [ex('back-squat', sets(6, 5, 100)), ex('romanian-deadlift', sets(4, 8, 80))], { day_key: 'push' }), // legs trained hard yesterday
+    ], [{ key: 'legs', name: 'Legs', exercises: ['back-squat', 'leg-press', 'leg-curl'] }, { key: 'push', name: 'Push', exercises: ['bench-press'] }], TODAY);
+    // last routine day was "push", so "legs" is next, but quads/hamstrings are still recovering
+    expect(next.title).toBe('Legs');
+    expect(next.swap).not.toBeNull();
+    expect(next.swap!.focus).not.toBe('legs');
+    expect(next.reasons.join(' ')).toMatch(/recovery/i);
+  });
+  it('without a routine, picks the group that is rested and furthest behind', () => {
+    const next = suggestNext([sess('2026-11-21', [ex('bench-press', sets(6, 8, 60)), ex('overhead-press', sets(4, 8, 40))])], [], TODAY);
+    expect(next.kind).toBe('freeform');
+    expect(next.focus).not.toBe('push');
+  });
+  it('says rest when you already finished a workout today, or everything is recovering', () => {
+    expect(suggestNext([sess(TODAY, [ex('bench-press', sets(3, 8, 60))])], [], TODAY).kind).toBe('rest');
+    const unfinishedToday = suggestNext([sess(TODAY, [ex('bench-press', sets(3, 8, 60))], { finished: false })], [], TODAY);
+    expect(unfinishedToday.kind).not.toBe('rest');
+  });
+});
+
+describe('set, rep and weight suggestions (double progression)', () => {
+  const bench = (date: string, s: { reps: number; kg: number }[]) => sess(date, [ex('bench-press', s)]); // range 5-8, step 2.5
+
+  it('starts a new exercise with a plain instruction', () => {
+    const s = suggestProgression('bench-press', [], TODAY, 10);
+    expect(s).toMatchObject({ tag: 'start', sets: 3, last: null });
+    expect(s.reasons[0]).toMatch(/pick a weight/i);
+  });
+  it('adds a rep while you are inside the range', () => {
+    const s = suggestProgression('bench-press', [bench('2026-11-18', [{ reps: 6, kg: 60 }, { reps: 5, kg: 60 }, { reps: 5, kg: 60 }])], TODAY, 12);
+    expect(s).toMatchObject({ tag: 'add_rep', kg: 60, reps: 6, sets: 3 });
+  });
+  it('adds weight once every set reaches the top of the range, and restarts at the bottom', () => {
+    const s = suggestProgression('bench-press', [bench('2026-11-18', sets(3, 8, 60))], TODAY, 12);
+    expect(s).toMatchObject({ tag: 'add_weight', kg: 62.5, reps: 5, sets: 3 });
+  });
+  it('holds the weight when reps fall under the range, then drops it if that repeats', () => {
+    const once = suggestProgression('bench-press', [bench('2026-11-18', sets(3, 4, 60))], TODAY, 12);
+    expect(once).toMatchObject({ tag: 'hold', kg: 60 });
+    const twice = suggestProgression('bench-press', [bench('2026-11-15', sets(3, 4, 60)), bench('2026-11-18', sets(3, 4, 60))], TODAY, 12);
+    expect(twice.tag).toBe('deload');
+    expect(twice.kg).toBeLessThan(60);
+  });
+  it('suggests a deload after three sessions at one weight with no rep gain', () => {
+    const s = suggestProgression('bench-press', [
+      bench('2026-11-08', sets(3, 6, 60)), bench('2026-11-12', sets(3, 6, 60)), bench('2026-11-16', [{ reps: 6, kg: 60 }, { reps: 5, kg: 60 }, { reps: 5, kg: 60 }]),
+    ], TODAY, 12);
+    expect(s.tag).toBe('deload');
+    expect(s.kg).toBe(54);
+    expect(s.sets).toBe(2);
+  });
+  it('bodyweight exercises progress by reps, then ask for a harder variation', () => {
+    const pu = (reps: number) => sess('2026-11-18', [ex('push-up', sets(3, reps, 0))]);
+    expect(suggestProgression('push-up', [pu(12)], TODAY, 12)).toMatchObject({ tag: 'add_rep', reps: 13 });
+    expect(suggestProgression('push-up', [pu(20)], TODAY, 12).tag).toBe('harder');
+  });
+  it('adds a set when that muscle is well under its weekly range, and trims when above it and stuck', () => {
+    const last = [bench('2026-11-18', [{ reps: 6, kg: 60 }, { reps: 5, kg: 60 }, { reps: 5, kg: 60 }])];
+    expect(suggestProgression('bench-press', last, TODAY, 3).sets).toBe(4);
+    const held = [bench('2026-11-18', sets(3, 4, 60))];
+    expect(suggestProgression('bench-press', held, TODAY, 25).sets).toBe(2);
+  });
+  it('leaves light warm-up sets out, and counts a pyramid as working sets', () => {
+    const warm = suggestProgression('bench-press', [bench('2026-11-18', [{ reps: 10, kg: 20 }, { reps: 8, kg: 60 }, { reps: 8, kg: 60 }, { reps: 8, kg: 60 }])], TODAY, 12);
+    expect(warm).toMatchObject({ tag: 'add_weight', kg: 62.5, sets: 3 });
+    const pyramid = suggestProgression('bench-press', [bench('2026-11-18', [{ reps: 8, kg: 50 }, { reps: 7, kg: 55 }, { reps: 6, kg: 60 }])], TODAY, 12);
+    expect(pyramid.sets).toBe(3);
+    expect(suggestProgression('bench-press', [bench('2026-11-18', [{ reps: 6, kg: 60 }])], TODAY, 12).sets).toBeGreaterThanOrEqual(2);
+  });
+  it('keeps small weights from jumping too far, and works for custom exercises', () => {
+    const lat = sess('2026-11-18', [ex('lateral-raise', sets(3, 20, 4))]); // step 1 kg
+    expect(suggestProgression('lateral-raise', [lat], TODAY, 12).kg).toBe(4.5);
+    const custom = sess('2026-11-18', [{ ex: 'custom:cable curl', primary: 'biceps', sets: sets(3, 12, 20) }]);
+    expect(suggestProgression('custom:cable curl', [custom], TODAY, 12)).toMatchObject({ tag: 'add_weight', kg: 21 });
+  });
+});
+
+describe('strength trends', () => {
+  it('estimates a one-rep max and compares the latest session with the best before it', () => {
+    expect(estimate1RM(100, 1)).toBe(100);
+    expect(Math.round(estimate1RM(100, 5))).toBe(117);
+    const t = exerciseTrends([sess('2026-11-01', [ex('bench-press', sets(3, 5, 60))]), sess('2026-11-08', [ex('bench-press', sets(3, 5, 65))])], TODAY);
+    expect(t).toHaveLength(1);
+    expect(t[0]!.changePct).toBeGreaterThan(0);
+    expect(exerciseTrends([sess('2026-11-01', [ex('bench-press', sets(3, 5, 60))])], TODAY)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Actions, sync, import and storage upgrade
+// ---------------------------------------------------------------------------
+let server: FakeServer, dev: Device;
+const ctx = (over: Partial<A.Ctx> = {}): A.Ctx => ({ engine: dev.engine, userId: USER, today: TODAY, weekStart: 1, gamification: true, weeklyGoalDays: 5, ...over });
+const xp = () => A.totalXp({ engine: dev.engine });
+beforeEach(async () => { server = new FakeServer(); dev = await makeDevice(server); });
+
+describe('workout actions', () => {
+  it('logs a workout, finishes it once, and awards XP only once', async () => {
+    const s = A.startWorkout(ctx(), { title: 'Push', exercises: [{ ex: 'bench-press', sets: [] }] });
+    expect(A.finishWorkout(ctx(), s.id)).toBe(false);          // nothing logged yet
+    expect(xp()).toBe(0);
+    A.saveWorkoutLog(ctx(), s.id, [{ ex: 'bench-press', sets: sets(3, 8, 60) }]);
+    expect(A.finishWorkout(ctx(), s.id, 52.4)).toBe(true);
+    expect(dev.engine.get('workout_sessions', s.id)).toMatchObject({ duration_min: 52, local_date: TODAY });
+    expect(xp()).toBe(XP_VALUES.workout);
+    A.reopenWorkout(ctx(), s.id);
+    A.finishWorkout(ctx(), s.id);
+    expect(xp()).toBe(XP_VALUES.workout);
+    const keys = dev.engine.rows('achievements').map(a => a.key);
+    expect(keys).toContain('first_workout');
+    await dev.engine.sync();
+    expect(dev.engine.getStatus().rejected).toBe(0);
+    expect(server.tables.get('workout_sessions')!.size).toBe(1);
+  });
+  it('cleans up what it stores: bad sets are dropped and weights are rounded', () => {
+    const s = A.startWorkout(ctx(), { title: '  ', exercises: [] });
+    expect(s.title).toBe('Workout');
+    A.saveWorkoutLog(ctx(), s.id, [{ ex: 'bench-press', sets: [{ reps: 5, kg: 60.123 }, { reps: NaN, kg: 1 }] }, { ex: '', sets: [] }]);
+    expect(parseLog(dev.engine.get('workout_sessions', s.id)!.log)).toEqual([{ ex: 'bench-press', sets: [{ reps: 5, kg: 60.12 }] }]);
+  });
+  it('routines: the first is active, switching keeps exactly one active, deleting wipes the plan', async () => {
+    const days = [{ key: 'a', name: 'A', exercises: ['bench-press', 'bench-press', 'back-squat'] }];
+    const r1 = A.createRoutine(ctx(), { name: 'One', days });
+    const r2 = A.createRoutine(ctx(), { name: 'Two', days });
+    expect(r1.active).toBe(true);
+    expect(r2.active).toBe(false);
+    expect(parseRoutineDays(r1.days)[0]!.exercises).toEqual(['bench-press', 'back-squat']);
+    A.setActiveRoutine(ctx(), r2.id);
+    expect(dev.engine.rows('workout_routines').filter(r => r.active).map(r => r.id)).toEqual([r2.id]);
+    expect(A.validateRoutine({ name: '', days })).toMatch(/name/i);
+    expect(A.validateRoutine({ name: 'x', days: [] })).toMatch(/day/i);
+    A.deleteRoutine(ctx(), r1.id);
+    expect(dev.engine.rows('workout_routines')).toHaveLength(1);
+    await dev.engine.sync();
+    expect(dev.engine.getStatus().rejected).toBe(0);
+    expect(server.tables.get('workout_routines')!.get(r1.id)).toMatchObject({ name: 'deleted', days: {} });
+  });
+  it('deleting a workout wipes its private data on the server', async () => {
+    const s = A.startWorkout(ctx(), { title: 'Secret', exercises: [{ ex: 'bench-press', sets: [] }] });
+    A.saveWorkoutLog(ctx(), s.id, [{ ex: 'bench-press', sets: sets(2, 5, 50) }], { note: 'private note' });
+    await dev.engine.sync();
+    A.deleteWorkout(ctx(), s.id);
+    await dev.engine.sync();
+    expect(server.tables.get('workout_sessions')!.get(s.id)).toMatchObject({ title: 'deleted', note: null, log: {} });
+    expect(dev.engine.rows('workout_sessions')).toHaveLength(0);
+  });
+  it('two devices see the same workout', async () => {
+    const other = await makeDevice(server);
+    const s = A.startWorkout(ctx(), { title: 'Legs', exercises: [{ ex: 'back-squat', sets: sets(3, 5, 100) }] });
+    await dev.engine.sync();
+    await other.engine.sync();
+    expect(parseLog(other.engine.get('workout_sessions', s.id)!.log)[0]!.sets).toHaveLength(3);
+  });
+});
+
+describe('export and import', () => {
+  it('imports workouts for a new owner, relinks routines and rewrites the XP key', () => {
+    const OLD = '11111111-1111-4111-8111-111111111111', NEW = '22222222-2222-4222-8222-222222222222';
+    const meta = { user_id: OLD, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', version: 2, deleted_at: null };
+    const R = 'aaaaaaaa-0000-4000-8000-0000000000a1', S = 'bbbbbbbb-0000-4000-8000-0000000000b1';
+    const json = buildJson({
+      workout_routines: [{ ...meta, id: R, name: 'PPL', active: true, days: { days: [{ key: 'push', name: 'Push', exercises: ['bench-press'] }] } }],
+      workout_sessions: [
+        { ...meta, id: S, local_date: '2026-11-01', title: 'Push', routine_id: R, day_key: 'push', log: { exercises: [{ ex: 'bench-press', sets: [{ reps: 5, kg: 60 }] }] }, note: null, duration_min: 40, finished_at: '2026-11-01T10:00:00Z' },
+        { ...meta, id: 'cccccccc-0000-4000-8000-0000000000c1', local_date: '2026-11-02', title: 'Orphan', routine_id: 'dddddddd-0000-4000-8000-0000000000d1', day_key: null, log: {}, note: null, duration_min: null, finished_at: null },
+      ],
+      xp_events: [{ ...meta, id: 'eeeeeeee-0000-4000-8000-0000000000e1', event_key: `workout:${S}`, kind: 'workout', xp: 20, local_date: '2026-11-01' }],
+    }, { exportedAt: '2026-11-22T00:00:00Z' });
+    const plan = planImport(json, NEW);
+    expect(plan.counts).toMatchObject({ workout_routines: 1, workout_sessions: 2, xp_events: 1 });
+    const routine = plan.items.find(i => i.table === 'workout_routines')!;
+    const session = plan.items.find(i => i.table === 'workout_sessions' && i.fields.title === 'Push')!;
+    const orphan = plan.items.find(i => i.table === 'workout_sessions' && i.fields.title === 'Orphan')!;
+    expect(session.fields.routine_id).toBe(routine.id);
+    expect(orphan.fields.routine_id).toBeNull();
+    expect(plan.items.findIndex(i => i === routine)).toBeLessThan(plan.items.findIndex(i => i === session));
+    const xpItem = plan.items.find(i => i.table === 'xp_events')!;
+    expect(xpItem.fields.event_key).toBe(`workout:${stableId(NEW, 'import', 'workout_sessions', S)}`);
+    expect(session.id).toBe(stableId(NEW, 'import', 'workout_sessions', S));
+  });
+});
+
+describe('IndexedDB upgrade for people who already use Daymark', () => {
+  it('adds the workout stores to a version-1 database and keeps the old data', async () => {
+    const user = 'upgrade-user';
+    const old = await openDB(dbNameFor(user), 1, {
+      upgrade(db) {
+        for (const t of TABLES.filter(t => !t.startsWith('workout_'))) db.createObjectStore(t, { keyPath: 'id' });
+        db.createObjectStore('mutations', { keyPath: 'key' }); db.createObjectStore('conflicts', { keyPath: 'id' });
+        db.createObjectStore('meta'); db.createObjectStore('drafts');
+      },
+    });
+    await old.put('habits', { id: 'h1', name: 'Read' });
+    old.close();
+
+    const st = new IdbStorage(user);
+    const snap = await st.load();
+    expect(snap.rows.habits).toEqual([{ id: 'h1', name: 'Read' }]);
+    expect(snap.rows.workout_sessions).toEqual([]);
+    await st.commit([{ type: 'putRow', table: 'workout_sessions', row: { id: 'w1', title: 'x' } }]);
+    expect((await st.load()).rows.workout_sessions).toEqual([{ id: 'w1', title: 'x' }]);
+    st.close();
+  });
+});

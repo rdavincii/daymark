@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
-import { BarChart3, BookHeart, CalendarDays, Home, ListChecks, Search, Settings } from 'lucide-react';
+import { BarChart3, BookHeart, CalendarDays, Dumbbell, Home, ListChecks, Search, Settings } from 'lucide-react';
 import { useEffect } from 'react';
 import { cn } from '@/lib/cn';
 import { Logo } from './Logo';
@@ -12,6 +12,7 @@ const NAV: { to: string; label: string; Icon: typeof Home; end: boolean }[] = [
   { to: '/', label: 'Today', Icon: Home, end: true },
   { to: '/habits', label: 'Habits', Icon: ListChecks, end: false },
   { to: '/planner', label: 'Planner', Icon: CalendarDays, end: false },
+  { to: '/workout', label: 'Workout', Icon: Dumbbell, end: false },
   { to: '/journal', label: 'Journal', Icon: BookHeart, end: false },
   { to: '/progress', label: 'Progress', Icon: BarChart3, end: false },
 ];
@@ -74,10 +75,10 @@ export function AppShell() {
 
       {/* Mobile bottom navigation */}
       <nav aria-label="Main" className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-bg/85 backdrop-blur-xl border-t border-line/70 pb-[env(safe-area-inset-bottom)] pl-safe pr-safe">
-        <ul className="grid grid-cols-5 h-[var(--nav-height)]">
+        <ul className="grid grid-cols-6 h-[var(--nav-height)]">
           {NAV.map(({ to, label, Icon, end }) => (
             <li key={to}>
-              <NavLink to={to} end={end} className={({ isActive }) => cn('press h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors', isActive ? 'text-accent' : 'text-muted')}>
+              <NavLink to={to} end={end} className={({ isActive }) => cn('press h-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors', isActive ? 'text-accent' : 'text-muted')}>
                 {({ isActive }) => (<><Icon size={22} strokeWidth={isActive ? 2.4 : 2} aria-hidden /><span>{label}</span></>)}
               </NavLink>
             </li>

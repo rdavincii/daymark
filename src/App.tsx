@@ -19,6 +19,7 @@ const JournalPage = lazy(() => import('@/features/journal/JournalPage'));
 const ProgressPage = lazy(() => import('@/features/progress/ProgressPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const SearchPage = lazy(() => import('@/features/search/SearchPage'));
+const WorkoutPage = lazy(() => import('@/features/workout/WorkoutPage'));
 
 function Gate() {
   const { status, user } = useAuth();
@@ -35,6 +36,7 @@ function Gate() {
                 <Route path="habits" element={<HabitsPage />} />
                 <Route path="habits/:id" element={<HabitDetailPage />} />
                 <Route path="planner" element={<PlannerPage />} />
+                <Route path="workout" element={<WorkoutPage />} />
                 <Route path="journal" element={<JournalPage />} />
                 <Route path="progress" element={<ProgressPage />} />
                 <Route path="settings" element={<SettingsPage />} />
