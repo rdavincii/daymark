@@ -137,6 +137,14 @@ button, [role='button'], [role='tab'], summary {
   animation: dm-shimmer 1.4s infinite linear;
 }
 
+/* ---------- Water glass ---------- */
+@keyframes dm-wave { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes dm-bubble { from { transform: translateY(0); opacity: .0; } 20% { opacity: .7; } to { transform: translateY(-34px); opacity: 0; } }
+.dm-wave { animation: dm-wave 3.2s linear infinite; }
+.dm-wave-slow { animation: dm-wave 5.5s linear infinite reverse; }
+.dm-bubble { animation: dm-bubble 3s ease-in infinite; }
+.dm-water-level { transition: transform 700ms var(--ease-out); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -145,6 +153,7 @@ button, [role='button'], [role='tab'], summary {
     scroll-behavior: auto !important;
   }
   .dm-bar { animation: none; }
+  .dm-wave, .dm-wave-slow, .dm-bubble { animation: none; }
 }
 
 /* ---------- Dialog / bottom sheet ---------- */
