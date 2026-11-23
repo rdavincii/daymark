@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Sheet } from '@/ui/Sheet';
 import { Button } from '@/ui/Button';
 import { Chip, Select, TextInput } from '@/ui/Field';
-import { EXERCISES, MUSCLES, muscleLabel, type MuscleId } from '@/lib/workout/catalog';
+import { EXERCISES, MUSCLES, fitsPlace, muscleLabel, type MuscleId, type Place } from '@/lib/workout/catalog';
 import { customId, type LoggedExercise } from '@/lib/workout/analysis';
 
-export function ExercisePicker({ open, onClose, onPick, muscle: initial = null, allowCustom = true }: {
-  open: boolean; onClose: () => void; onPick: (e: LoggedExercise) => void; muscle?: MuscleId | null; allowCustom?: boolean;
+export function ExercisePicker({ open, onClose, onPick, place, muscle: initial = null, allowCustom = true }: {
+  open: boolean; onClose: () => void; onPick: (e: LoggedExercise) => void; place: Place; muscle?: MuscleId | null; allowCustom?: boolean;
 }) {
+  const [homeOnly, setHomeOnly] = useState(place === 'home');
+  useEffect(() => setHomeOnly(place === 'home'), [place, open]);
   const [query, setQuery] = useState('');
   const [muscle, setMuscle] = useState<MuscleId | 'all'>(initial ?? 'all');
   const [custom, setCustom] = useState(false);
@@ -15,7 +17,7 @@ export function ExercisePicker({ open, onClose, onPick, muscle: initial = null, 
   const [primary, setPrimary] = useState<MuscleId>(initial ?? 'chest');
 
   const q = query.trim().toLowerCase();
-  const list = EXERCISES.filter(e => (muscle === 'all' || e.primary === muscle || e.secondary.includes(muscle)) && (!q || e.name.toLowerCase().includes(q)));
+  const list = EXERCISES.filter(e => fitsPlace(e, homeOnly ? 'home' : 'gym') && (muscle === 'all' || e.primary === muscle || e.secondary.includes(muscle)) && (!q || e.name.toLowerCase().includes(q)));
 
   const pick = (e: LoggedExercise) => { onPick(e); setQuery(''); setCustom(false); setName(''); onClose(); };
 
@@ -27,13 +29,17 @@ export function ExercisePicker({ open, onClose, onPick, muscle: initial = null, 
           <Chip selected={muscle === 'all'} onClick={() => setMuscle('all')}>All</Chip>
           {MUSCLES.map(m => <Chip key={m.id} selected={muscle === m.id} onClick={() => setMuscle(m.id)}>{m.label}</Chip>)}
         </div>
+        <label className="flex items-center gap-2 text-sm min-h-11">
+          <input type="checkbox" className="size-5 accent-[var(--c-accent)]" checked={homeOnly} onChange={e => setHomeOnly(e.target.checked)} />
+          Home equipment only (bodyweight, dumbbells, rope)
+        </label>
         <ul className="space-y-1.5">
           {list.map(e => (
             <li key={e.id}>
               <button type="button" onClick={() => pick({ ex: e.id, sets: [] })}
                 className="press w-full text-left rounded-md border border-line bg-surface px-3 py-2.5 hover:bg-surface-2 min-h-11">
                 <span className="block font-medium">{e.name}</span>
-                <span className="block text-xs text-muted">{muscleLabel(e.primary)} · {e.equipment}{e.compound ? ' · compound' : ''}</span>
+                <span className="block text-xs text-muted">{muscleLabel(e.primary)} · {e.equipment}{e.compound ? ' · compound' : ''}{e.unit === 'sec' ? ' · timed' : ''}</span>
               </button>
             </li>
           ))}

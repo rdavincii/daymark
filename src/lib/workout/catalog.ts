@@ -48,7 +48,16 @@ export const muscleLabel = (id: MuscleId) => MUSCLE_BY_ID[id].label;
 
 export const GROUP_LABEL: Record<FocusGroup, string> = { push: 'Push', pull: 'Pull', legs: 'Legs', core: 'Core' };
 
-export type Equipment = 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight';
+export type Equipment = 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'rope';
+
+/** Where you train. Home only offers exercises you can do with a bar, dumbbells, a skipping rope or your own body. */
+export type Place = 'gym' | 'home';
+export const HOME_EQUIPMENT: readonly Equipment[] = ['bodyweight', 'dumbbell', 'rope'];
+export const fitsPlace = (e: { equipment: Equipment }, place: Place) => place === 'gym' || HOME_EQUIPMENT.includes(e.equipment);
+
+/** 'sec' exercises (skipping, planks) are logged in seconds in the reps box. */
+export type RepUnit = 'reps' | 'sec';
+export const amount = (n: number, unit: RepUnit) => (unit === 'sec' ? `${n}s` : `${n}`);
 
 export interface ExerciseDef {
   id: string;
@@ -61,10 +70,11 @@ export interface ExerciseDef {
   reps: readonly [number, number];
   /** Smallest sensible weight jump in kg (0 = bodyweight, progress by reps/variation). */
   step: number;
+  unit: RepUnit;
 }
 
-const ex = (id: string, name: string, primary: MuscleId, secondary: MuscleId[], equipment: Equipment, compound: boolean, reps: [number, number], step: number): ExerciseDef =>
-  ({ id, name, primary, secondary, equipment, compound, reps, step });
+const ex = (id: string, name: string, primary: MuscleId, secondary: MuscleId[], equipment: Equipment, compound: boolean, reps: [number, number], step: number, unit: RepUnit = 'reps'): ExerciseDef =>
+  ({ id, name, primary, secondary, equipment, compound, reps, step, unit });
 
 export const EXERCISES: readonly ExerciseDef[] = [
   // chest
@@ -114,6 +124,26 @@ export const EXERCISES: readonly ExerciseDef[] = [
   ex('leg-curl', 'Leg curl', 'hamstrings', [], 'machine', false, [10, 15], 2.5),
   ex('hip-thrust', 'Hip thrust', 'glutes', ['hamstrings'], 'barbell', true, [8, 12], 5),
   ex('standing-calf-raise', 'Standing calf raise', 'calves', [], 'machine', false, [10, 20], 5),
+  // home: bodyweight, dumbbells, bar and rope
+  ex('db-floor-press', 'Dumbbell floor press', 'chest', ['shoulders', 'triceps'], 'dumbbell', true, [8, 12], 2),
+  ex('diamond-push-up', 'Diamond push-up', 'triceps', ['chest', 'shoulders'], 'bodyweight', true, [6, 15], 0),
+  ex('pike-push-up', 'Pike push-up', 'shoulders', ['triceps'], 'bodyweight', true, [6, 15], 0),
+  ex('bench-dip', 'Bench dip', 'triceps', ['chest', 'shoulders'], 'bodyweight', false, [8, 20], 0),
+  ex('db-overhead-ext', 'Dumbbell overhead triceps extension', 'triceps', [], 'dumbbell', false, [10, 15], 2),
+  ex('chin-up', 'Chin-up', 'lats', ['biceps', 'upper_back', 'forearms'], 'bodyweight', true, [5, 10], 0),
+  ex('db-bent-row', 'Bent-over dumbbell row', 'upper_back', ['lats', 'biceps', 'lower_back'], 'dumbbell', true, [8, 12], 2),
+  ex('db-shrug', 'Dumbbell shrug', 'traps', ['forearms'], 'dumbbell', false, [10, 15], 2),
+  ex('bodyweight-squat', 'Bodyweight squat', 'quads', ['glutes', 'hamstrings'], 'bodyweight', true, [15, 30], 0),
+  ex('jump-squat', 'Jump squat', 'quads', ['glutes', 'calves'], 'bodyweight', true, [10, 20], 0),
+  ex('reverse-lunge', 'Reverse lunge', 'quads', ['glutes', 'hamstrings'], 'bodyweight', true, [10, 20], 0),
+  ex('single-leg-rdl', 'Single-leg dumbbell Romanian deadlift', 'hamstrings', ['glutes', 'lower_back'], 'dumbbell', true, [8, 12], 2),
+  ex('glute-bridge', 'Glute bridge', 'glutes', ['hamstrings'], 'bodyweight', false, [12, 25], 0),
+  ex('bodyweight-calf-raise', 'Single-leg calf raise', 'calves', [], 'bodyweight', false, [12, 25], 0),
+  ex('crunch', 'Crunch', 'abs', [], 'bodyweight', false, [15, 30], 0),
+  ex('bicycle-crunch', 'Bicycle crunch', 'obliques', ['abs'], 'bodyweight', false, [16, 30], 0),
+  ex('plank', 'Plank', 'abs', ['obliques', 'shoulders'], 'bodyweight', false, [30, 90], 0, 'sec'),
+  ex('side-plank', 'Side plank (each side)', 'obliques', ['abs'], 'bodyweight', false, [20, 60], 0, 'sec'),
+  ex('skipping', 'Skipping (jump rope)', 'calves', ['shoulders', 'forearms'], 'rope', false, [60, 180], 0, 'sec'),
   ex('seated-calf-raise', 'Seated calf raise', 'calves', [], 'machine', false, [10, 20], 2.5),
 ];
 
@@ -123,13 +153,13 @@ export const EXERCISE_BY_ID: ReadonlyMap<string, ExerciseDef> = new Map(EXERCISE
 // Routine templates
 // ---------------------------------------------------------------------------
 export interface RoutineDay { key: string; name: string; exercises: string[] }
-export interface RoutineTemplate { id: string; name: string; blurb: string; days: RoutineDay[] }
+export interface RoutineTemplate { id: string; name: string; blurb: string; place: Place; days: RoutineDay[] }
 
 const day = (key: string, name: string, exercises: string[]): RoutineDay => ({ key, name, exercises });
 
 export const TEMPLATES: readonly RoutineTemplate[] = [
   {
-    id: 'ppl', name: 'Push / Pull / Legs', blurb: '3 days in rotation. Run it 3 or 6 days a week.',
+    id: 'ppl', place: 'gym', name: 'Push / Pull / Legs', blurb: '3 days in rotation. Run it 3 or 6 days a week.',
     days: [
       day('push', 'Push', ['bench-press', 'overhead-press', 'incline-db-press', 'lateral-raise', 'triceps-pushdown']),
       day('pull', 'Pull', ['barbell-row', 'lat-pulldown', 'seated-cable-row', 'face-pull', 'db-curl']),
@@ -137,27 +167,49 @@ export const TEMPLATES: readonly RoutineTemplate[] = [
     ],
   },
   {
-    id: 'upper-lower', name: 'Upper / Lower', blurb: '2 days in rotation. Works well for 4 days a week.',
+    id: 'upper-lower', place: 'gym', name: 'Upper / Lower', blurb: '2 days in rotation. Works well for 4 days a week.',
     days: [
       day('upper', 'Upper', ['bench-press', 'barbell-row', 'overhead-press', 'lat-pulldown', 'db-curl', 'triceps-pushdown']),
       day('lower', 'Lower', ['back-squat', 'romanian-deadlift', 'leg-press', 'leg-curl', 'standing-calf-raise', 'cable-crunch']),
     ],
   },
   {
-    id: 'full-body', name: 'Full body A / B', blurb: 'Two full-body days that alternate. Good for 3 days a week.',
+    id: 'full-body', place: 'gym', name: 'Full body A / B', blurb: 'Two full-body days that alternate. Good for 3 days a week.',
     days: [
       day('a', 'Full body A', ['back-squat', 'bench-press', 'barbell-row', 'lateral-raise', 'hanging-leg-raise']),
       day('b', 'Full body B', ['deadlift', 'overhead-press', 'lat-pulldown', 'leg-press', 'db-curl', 'triceps-pushdown']),
     ],
   },
   {
-    id: 'body-part', name: '5-day body-part split', blurb: 'One main area a day. Needs 5 days a week.',
+    id: 'body-part', place: 'gym', name: '5-day body-part split', blurb: 'One main area a day. Needs 5 days a week.',
     days: [
       day('chest', 'Chest', ['bench-press', 'incline-db-press', 'cable-fly', 'push-up']),
       day('back', 'Back', ['pull-up', 'barbell-row', 'seated-cable-row', 'barbell-shrug', 'back-extension']),
       day('shoulders', 'Shoulders', ['overhead-press', 'lateral-raise', 'rear-delt-fly', 'face-pull']),
       day('arms', 'Arms', ['barbell-curl', 'hammer-curl', 'skullcrusher', 'triceps-pushdown', 'wrist-curl']),
       day('legs', 'Legs', ['back-squat', 'romanian-deadlift', 'leg-extension', 'leg-curl', 'standing-calf-raise']),
+    ],
+  },
+  {
+    id: 'home-dumbbell', place: 'home', name: 'Home dumbbells, full body A / B', blurb: 'A pair of dumbbells is enough. Alternate A and B, 3 days a week.',
+    days: [
+      day('a', 'Full body A', ['goblet-squat', 'db-floor-press', 'one-arm-row', 'db-shoulder-press', 'db-curl', 'plank']),
+      day('b', 'Full body B', ['single-leg-rdl', 'push-up', 'db-bent-row', 'lateral-raise', 'db-overhead-ext', 'bicycle-crunch']),
+    ],
+  },
+  {
+    id: 'home-bodyweight', place: 'home', name: 'Bodyweight push / pull / legs', blurb: 'No weights. Needs a pull-up bar for the pull day. Skipping finishes the leg day.',
+    days: [
+      day('push', 'Push', ['push-up', 'pike-push-up', 'diamond-push-up', 'bench-dip', 'plank']),
+      day('pull', 'Pull', ['pull-up', 'chin-up', 'back-extension', 'hanging-leg-raise', 'side-plank']),
+      day('legs', 'Legs', ['bodyweight-squat', 'reverse-lunge', 'glute-bridge', 'jump-squat', 'bodyweight-calf-raise', 'skipping']),
+    ],
+  },
+  {
+    id: 'home-upper-lower', place: 'home', name: 'Home upper / lower + skipping', blurb: 'Dumbbells, a bar and a rope. 4 days a week: upper, lower, upper, lower.',
+    days: [
+      day('upper', 'Upper', ['db-floor-press', 'pull-up', 'db-shoulder-press', 'db-bent-row', 'db-curl', 'db-overhead-ext']),
+      day('lower', 'Lower', ['goblet-squat', 'single-leg-rdl', 'walking-lunge', 'glute-bridge', 'bodyweight-calf-raise', 'skipping']),
     ],
   },
 ];

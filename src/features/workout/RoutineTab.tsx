@@ -9,7 +9,7 @@ import { createRoutine, deleteRoutine, setActiveRoutine, updateRoutine, validate
 import { useSettings } from '@/data/settings';
 import { toast } from '@/lib/toast';
 import { parseRoutineDays } from '@/lib/workout/analysis';
-import { EXERCISE_BY_ID, TEMPLATES, dayMuscles, muscleLabel, type RoutineDay, type RoutineTemplate } from '@/lib/workout/catalog';
+import { EXERCISE_BY_ID, TEMPLATES, dayMuscles, muscleLabel, type Place, type RoutineDay, type RoutineTemplate } from '@/lib/workout/catalog';
 import { ExercisePicker } from './ExercisePicker';
 import type { WorkoutRoutine } from '@/types/db';
 import type { WorkoutData } from './workoutData';
@@ -18,7 +18,7 @@ type Editing = { routine?: WorkoutRoutine; template?: RoutineTemplate };
 
 const blankDay = (n: number): RoutineDay => ({ key: `d${n}-${Math.random().toString(36).slice(2, 6)}`, name: `Day ${n}`, exercises: [] });
 
-function RoutineEditor({ editing, onClose }: { editing: Editing; onClose: () => void }) {
+function RoutineEditor({ editing, place, onClose }: { editing: Editing; place: Place; onClose: () => void }) {
   const { ctx } = useSettings();
   const [name, setName] = useState(editing.routine?.name ?? editing.template?.name ?? '');
   const [days, setDays] = useState<RoutineDay[]>(() =>
@@ -68,13 +68,13 @@ function RoutineEditor({ editing, onClose }: { editing: Editing; onClose: () => 
           {error && <p role="alert" className="text-sm text-danger bg-danger-soft rounded-md px-3 py-2">{error}</p>}
         </div>
       </Sheet>
-      <ExercisePicker open={picking !== null} onClose={() => setPicking(null)} allowCustom={false}
+      <ExercisePicker open={picking !== null} onClose={() => setPicking(null)} allowCustom={false} place={place}
         onPick={e => { if (picking !== null) setDays(d => d.map((x, j) => (j === picking && !x.exercises.includes(e.ex) ? { ...x, exercises: [...x.exercises, e.ex] } : x))); }} />
     </>
   );
 }
 
-export function RoutineTab({ data }: { data: WorkoutData }) {
+export function RoutineTab({ data, place }: { data: WorkoutData; place: Place }) {
   const { ctx } = useSettings();
   const confirm = useConfirm();
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -114,9 +114,9 @@ export function RoutineTab({ data }: { data: WorkoutData }) {
         </Section>
       )}
 
-      <Section title="Start from a template">
+      <Section title={place === 'home' ? 'Start from a home template' : 'Start from a gym template'}>
         <ul className="space-y-2.5">
-          {TEMPLATES.map(t => (
+          {TEMPLATES.filter(t => t.place === place).map(t => (
             <li key={t.id}>
               <button type="button" onClick={() => setEditing({ template: t })} className="press w-full text-left">
                 <Card className="p-3"><p className="font-semibold">{t.name}</p><p className="text-sm text-muted">{t.blurb}</p></Card>
@@ -127,7 +127,7 @@ export function RoutineTab({ data }: { data: WorkoutData }) {
         <Button variant="secondary" block icon={<Plus size={18} />} onClick={() => setEditing({})}>Build my own</Button>
       </Section>
 
-      {editing && <RoutineEditor key={editing.routine?.id ?? editing.template?.id ?? 'new'} editing={editing} onClose={() => setEditing(null)} />}
+      {editing && <RoutineEditor key={editing.routine?.id ?? editing.template?.id ?? 'new'} editing={editing} place={place} onClose={() => setEditing(null)} />}
     </div>
   );
 }

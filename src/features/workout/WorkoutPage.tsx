@@ -6,22 +6,23 @@ import { Segmented } from '@/ui/Field';
 import { startWorkout } from '@/data/actions';
 import { useSettings } from '@/data/settings';
 import { formatDate } from '@/lib/dates';
-import { EXERCISES, EXERCISE_BY_ID, MUSCLE_BY_ID, muscleLabel } from '@/lib/workout/catalog';
+import { EXERCISES, EXERCISE_BY_ID, MUSCLE_BY_ID, amount, fitsPlace, muscleLabel, type Place } from '@/lib/workout/catalog';
 import { sessionTotals, suggestProgression, type Need, type SessionData } from '@/lib/workout/analysis';
 import { BodyTab } from './BodyTab';
 import { RoutineTab } from './RoutineTab';
 import { SessionSheet } from './SessionSheet';
-import { useWorkoutData, type WorkoutData } from './workoutData';
+import { usePlace, useWorkoutData, type WorkoutData } from './workoutData';
 
 type Tab = 'today' | 'body' | 'routine' | 'history';
 
 /** One sensible exercise for each of the muscles that most need work (a compound lift first). */
-function exercisesFor(muscles: Need[]): string[] {
+function exercisesFor(muscles: Need[], place: Place): string[] {
   const picks = muscles.filter(m => m.score > 0.05).slice(0, 4);
-  return (picks.length ? picks : muscles.slice(0, 3)).map(m => (EXERCISES.find(e => e.primary === m.id && e.compound) ?? EXERCISES.find(e => e.primary === m.id))?.id).filter((x): x is string => !!x);
+  const mine = (id: string) => EXERCISES.filter(e => e.primary === id && fitsPlace(e, place));
+  return (picks.length ? picks : muscles.slice(0, 3)).map(m => (mine(m.id).find(e => e.compound) ?? mine(m.id)[0])?.id).filter((x): x is string => !!x);
 }
 
-function TodayTab({ data, onOpen }: { data: WorkoutData; onOpen: (id: string) => void }) {
+function TodayTab({ data, place, onOpen }: { data: WorkoutData; place: Place; onOpen: (id: string) => void }) {
   const { ctx, today } = useSettings();
   const { next, inProgress, analysis } = data;
 
@@ -64,7 +65,7 @@ function TodayTab({ data, onOpen }: { data: WorkoutData; onOpen: (id: string) =>
                 return (
                   <li key={id} className="rounded-md border border-line px-3 py-2">
                     <p className="text-sm font-medium">{def.name}</p>
-                    <p className="text-xs text-muted">{s.tag === 'start' ? `Start with 3 sets of ${def.reps[0]}–${def.reps[1]}` : `${s.sets} × ${s.reps}${s.kg > 0 ? ` at ${s.kg} kg` : ''} · ${s.headline}`}</p>
+                    <p className="text-xs text-muted">{s.tag === 'start' ? `Start with 3 sets of ${def.reps[0]}–${amount(def.reps[1], def.unit)}` : `${s.sets} × ${amount(s.reps, s.unit)}${s.kg > 0 ? ` at ${s.kg} kg` : ''} · ${s.headline}`}</p>
                   </li>
                 );
               })}
@@ -73,14 +74,14 @@ function TodayTab({ data, onOpen }: { data: WorkoutData; onOpen: (id: string) =>
 
           {next.kind === 'rest'
             ? <Button variant="secondary" block onClick={() => begin('Workout', [])}>Train anyway</Button>
-            : <Button block icon={<Play size={18} />} onClick={() => begin(next.title, next.day ? next.day.exercises : exercisesFor(next.muscles), next.day?.key ?? null)}>Start {next.title.toLowerCase()}</Button>}
+            : <Button block icon={<Play size={18} />} onClick={() => begin(next.title, next.day ? next.day.exercises : exercisesFor(next.muscles, place), next.day?.key ?? null)}>Start {next.title.toLowerCase()}</Button>}
         </Card>
       </Section>
 
       {next.swap && (
         <Card className="p-4 space-y-3 bg-warn-soft border-warn/30">
           <p className="text-sm"><span className="font-semibold">Better fit today:</span> {next.swap.title}. {next.swap.muscles.filter(m => m.score > 0.05).slice(0, 3).map(m => muscleLabel(m.id).toLowerCase()).join(', ')} {'are'} rested and behind on weekly volume.</p>
-          <Button variant="secondary" onClick={() => begin(next.swap!.title, exercisesFor(next.swap!.muscles))}>Train {next.swap.title.toLowerCase()} instead</Button>
+          <Button variant="secondary" onClick={() => begin(next.swap!.title, exercisesFor(next.swap!.muscles, place))}>Train {next.swap.title.toLowerCase()} instead</Button>
         </Card>
       )}
 
@@ -121,21 +122,23 @@ export default function WorkoutPage() {
   const [tab, setTab] = useState<Tab>('today');
   const [openId, setOpenId] = useState<string | null>(null);
   const data = useWorkoutData();
+  const [place, setPlace] = usePlace();
 
   return (
     <div className="space-y-5">
       <header>
         <h1 className="font-display text-2xl font-semibold">Workout</h1>
-        <p className="text-sm text-muted">Rotate muscle groups, see what is lagging, and get a target for every set.</p>
+        <p className="text-sm text-muted">Rotate muscle groups, see what is lagging, and get a target for every set. Gym or home, your choice.</p>
       </header>
+      <Segmented label="Where do you train?" value={place} onChange={setPlace} options={[{ value: 'gym', label: 'Gym' }, { value: 'home', label: 'Home' }]} />
       <Segmented label="Workout section" value={tab} onChange={setTab}
         options={[{ value: 'today', label: 'Today' }, { value: 'body', label: 'Body' }, { value: 'routine', label: 'Routine' }, { value: 'history', label: 'History' }]} />
-      {tab === 'today' && <TodayTab data={data} onOpen={setOpenId} />}
-      {tab === 'body' && <BodyTab data={data} onOpen={setOpenId} />}
-      {tab === 'routine' && <RoutineTab data={data} />}
+      {tab === 'today' && <TodayTab data={data} place={place} onOpen={setOpenId} />}
+      {tab === 'body' && <BodyTab data={data} place={place} onOpen={setOpenId} />}
+      {tab === 'routine' && <RoutineTab data={data} place={place} />}
       {tab === 'history' && <HistoryTab data={data} onOpen={setOpenId} />}
       <p className="text-xs text-muted text-center">Suggestions are general guidelines, not medical advice. Go lighter if something hurts.</p>
-      <SessionSheet id={openId} onClose={() => setOpenId(null)} />
+      <SessionSheet id={openId} place={place} onClose={() => setOpenId(null)} />
     </div>
   );
 }
