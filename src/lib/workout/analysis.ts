@@ -12,6 +12,7 @@ import {
   EXERCISE_BY_ID, MUSCLES, MUSCLE_BY_ID, GROUP_LABEL, dayMuscles, isMuscleId,
   type ExerciseDef, type FocusGroup, type MuscleId, type RepUnit, type RoutineDay,
 } from './catalog';
+import { repRange, scaledTarget, startSets, volumeScale, type WorkoutPlan } from './goals';
 
 export interface WorkoutSet { reps: number; kg: number }
 export interface LoggedExercise {
@@ -159,7 +160,8 @@ export interface Analysis {
 
 const names = (ids: MuscleId[]) => ids.map(i => MUSCLE_BY_ID[i].label.toLowerCase()).join(', ');
 
-export function analyze(sessions: readonly SessionData[], today: LocalDate): Analysis {
+/** `scale` multiplies the weekly set targets (see volumeScale in goals.ts); 1 means the generic ranges. */
+export function analyze(sessions: readonly SessionData[], today: LocalDate, scale = 1): Analysis {
   const past = sessions.filter(s => s.local_date <= today);
   const wk = setsPerMuscle(past, addDays(today, -6), today);
   const prior = setsPerMuscle(past, addDays(today, -27), addDays(today, -7));
@@ -171,12 +173,12 @@ export function analyze(sessions: readonly SessionData[], today: LocalDate): Ana
   const muscles: MuscleReport[] = MUSCLES.map(m => {
     const weekSets = r2(wk[m.id]);
     const avgSets = r2(prior[m.id] / 3);
-    const [lo, hi] = m.weeklySets;
+    const [lo, hi] = scaledTarget(m.weeklySets, scale);
     const status: VolumeStatus = weekSets === 0 ? 'none' : weekSets < lo ? 'low' : weekSets <= hi ? 'good' : 'high';
     const delta = weekSets - avgSets;
     const trend: Trend = Math.abs(delta) < Math.max(1.5, avgSets * 0.2) ? 'flat' : delta > 0 ? 'up' : 'down';
     const rec = recovery(m.id, last[m.id], today);
-    return { id: m.id, label: m.label, group: m.group, weekSets, avgSets, status, trend, target: m.weeklySets, ...rec, neglected: enough && last14[m.id] < 1 };
+    return { id: m.id, label: m.label, group: m.group, weekSets, avgSets, status, trend, target: [lo, hi], ...rec, neglected: enough && last14[m.id] < 1 };
   });
 
   const groups: Record<FocusGroup, number> = { push: 0, pull: 0, legs: 0, core: 0 };
@@ -252,9 +254,9 @@ function bestGroup(all: Need[]): { focus: FocusGroup; muscles: Need[]; mean: num
   return best!;
 }
 
-export function suggestNext(sessions: readonly SessionData[], days: readonly RoutineDay[], today: LocalDate): NextWorkout {
+export function suggestNext(sessions: readonly SessionData[], days: readonly RoutineDay[], today: LocalDate, scale = 1): NextWorkout {
   const past = sessions.filter(s => s.local_date <= today).sort(byDate);
-  const report = analyze(past, today).muscles;
+  const report = analyze(past, today, scale).muscles;
   const all = needs(report);
   const free = bestGroup(all);
 
@@ -326,10 +328,11 @@ export const estimate1RM = (kg: number, reps: number) => (reps <= 1 ? kg : kg * 
  * Double progression: fill the rep range, then add weight and start again at the bottom.
  * `weekSets` is this muscle's weighted sets over the last 7 days, used to nudge the set count.
  */
-export function suggestProgression(exId: string, sessions: readonly SessionData[], today: LocalDate, weekSets: number): Suggestion {
+export function suggestProgression(exId: string, sessions: readonly SessionData[], today: LocalDate, weekSets: number, plan?: Pick<WorkoutPlan, 'goal' | 'level'>): Suggestion {
   const res = resolve({ ex: exId, ...customHint(exId, sessions) });
   const def = res?.def ?? null;
-  const [lo, hi] = def?.reps ?? [8, 12];
+  const [lo, hi] = plan ? repRange(def, plan.goal) : (def?.reps ?? [8, 12]);
+  const first = plan ? startSets(plan) : 3;
   const unit: RepUnit = def?.unit ?? 'reps';
   const timed = unit === 'sec';
   const bump = timed ? 5 : 1;
@@ -340,8 +343,8 @@ export function suggestProgression(exId: string, sessions: readonly SessionData[
 
   if (!lastOcc) {
     return {
-      tag: 'start', sets: 3, reps: hi, kg: 0, unit, last: null,
-      headline: `Start with 3 sets of ${lo}-${amt(hi)}`,
+      tag: 'start', sets: first, reps: hi, kg: 0, unit, last: null,
+      headline: `Start with ${first} sets of ${lo}-${amt(hi)}`,
       reasons: [timed ? `No history yet. Work for ${lo}-${hi} seconds a set and rest about a minute between sets.` : `No history yet. Pick a weight you could lift about ${hi + 2} times, so ${hi} reps feels hard but clean.`],
     };
   }
@@ -392,8 +395,9 @@ export function suggestProgression(exId: string, sessions: readonly SessionData[
 
   const m = res ? MUSCLE_BY_ID[res.primary] : null;
   if (m && tag !== 'deload') {
-    if (weekSets < m.weeklySets[0] * 0.8 && sets < 5) { sets += 1; reasons.push(`${m.label} is at ${weekSets} of about ${m.weeklySets[0]} weekly sets. One extra set helps.`); }
-    else if (weekSets > m.weeklySets[1] && (tag === 'hold' || stalled) && sets > 2) { sets -= 1; reasons.push(`${m.label} is above about ${m.weeklySets[1]} weekly sets. One fewer set may help you recover.`); }
+    const tgt = scaledTarget(m.weeklySets, plan ? volumeScale(plan) : 1);
+    if (weekSets < tgt[0] * 0.8 && sets < 5) { sets += 1; reasons.push(`${m.label} is at ${weekSets} of about ${tgt[0]} weekly sets. One extra set helps.`); }
+    else if (weekSets > tgt[1] && (tag === 'hold' || stalled) && sets > 2) { sets -= 1; reasons.push(`${m.label} is above about ${tgt[1]} weekly sets. One fewer set may help you recover.`); }
   }
 
   return { tag, sets, reps, kg: nextKg, unit, headline, reasons, last };

@@ -4,6 +4,8 @@ import { useSettings } from '@/data/settings';
 import { toSessionData } from '@/data/actions';
 import { analyze, parseRoutineDays, suggestNext, type Analysis, type NextWorkout, type SessionData } from '@/lib/workout/analysis';
 import type { Place, RoutineDay } from '@/lib/workout/catalog';
+import { parsePlan, volumeScale, type WorkoutPlan } from '@/lib/workout/goals';
+import { addDays } from '@/lib/dates';
 import type { WorkoutRoutine, WorkoutSession } from '@/types/db';
 
 const PLACE_KEY = 'dm-workout-place';
@@ -31,19 +33,31 @@ export interface WorkoutData {
   next: NextWorkout;
   /** An unfinished workout dated today, if any. */
   inProgress: WorkoutSession | null;
+  plan: WorkoutPlan;
+  /** False until the person has chosen a goal; the defaults are used until then. */
+  configured: boolean;
+  habitId: string | null;
+  habitOff: boolean;
+  /** Days with a finished workout in the last 7 days. */
+  weekDone: number;
 }
 
 /** Everything the workout screens need, recomputed only when workouts, routines or the date change. */
 export function useWorkoutData(): WorkoutData {
   const rows = useRows('workout_sessions');
   const routineRows = useRows('workout_routines');
-  const { today } = useSettings();
+  const { today, profile } = useSettings();
+  const saved = profile.onboarding.workout;
   return useMemo(() => {
     const sessions = rows.map(toSessionData).sort((a, b) => a.local_date.localeCompare(b.local_date) || a.id.localeCompare(b.id));
     const routines = [...routineRows].sort((a, b) => a.created_at.localeCompare(b.created_at));
     const active = routines.find(r => r.active) ?? null;
     const days = active ? parseRoutineDays(active.days) : [];
-    const inProgress = rows.filter(s => !s.finished_at && s.local_date === today).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
-    return { rows, sessions, routines, active, days, analysis: analyze(sessions, today), next: suggestNext(sessions, days, today), inProgress };
-  }, [rows, routineRows, today]);
+    // An unfinished workout from any past day still counts as in progress, so a back-dated log can be finished later.
+    const inProgress = rows.filter(s => !s.finished_at && s.local_date <= today).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
+    const { plan, configured, habitId, habitOff } = parsePlan(saved);
+    const scale = volumeScale(plan);
+    const weekDone = new Set(rows.filter(s => s.finished_at && s.local_date >= addDays(today, -6) && s.local_date <= today).map(s => s.local_date)).size;
+    return { rows, sessions, routines, active, days, analysis: analyze(sessions, today, scale), next: suggestNext(sessions, days, today, scale), inProgress, plan, configured, habitId, habitOff, weekDone };
+  }, [rows, routineRows, today, saved]);
 }

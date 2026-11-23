@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Dumbbell, Play } from 'lucide-react';
 import { Button } from '@/ui/Button';
 import { Card, EmptyState, Section } from '@/ui/Card';
-import { Segmented } from '@/ui/Field';
+import { Segmented, TextInput } from '@/ui/Field';
 import { startWorkout } from '@/data/actions';
 import { useSettings } from '@/data/settings';
 import { formatDate } from '@/lib/dates';
 import { EXERCISES, EXERCISE_BY_ID, MUSCLE_BY_ID, amount, fitsPlace, muscleLabel, type Place } from '@/lib/workout/catalog';
 import { sessionTotals, suggestProgression, type Need, type SessionData } from '@/lib/workout/analysis';
+import { GOALS, startSets } from '@/lib/workout/goals';
 import { BodyTab } from './BodyTab';
 import { RoutineTab } from './RoutineTab';
 import { SessionSheet } from './SessionSheet';
@@ -22,20 +23,45 @@ function exercisesFor(muscles: Need[], place: Place): string[] {
   return (picks.length ? picks : muscles.slice(0, 3)).map(m => (mine(m.id).find(e => e.compound) ?? mine(m.id)[0])?.id).filter((x): x is string => !!x);
 }
 
-function TodayTab({ data, place, onOpen }: { data: WorkoutData; place: Place; onOpen: (id: string) => void }) {
-  const { ctx, today } = useSettings();
-  const { next, inProgress, analysis } = data;
+function TodayTab({ data, place, onOpen, onSetup }: { data: WorkoutData; place: Place; onOpen: (id: string) => void; onSetup: () => void }) {
+  const { ctx, today, dateFormat } = useSettings();
+  const { next, inProgress, analysis, plan } = data;
+  const [logDate, setLogDate] = useState(today);
+  const goal = GOALS[plan.goal];
 
   const begin = (title: string, exercises: string[], dayKey: string | null = null) =>
-    onOpen(startWorkout(ctx, { title, routine_id: dayKey ? data.active?.id ?? null : null, day_key: dayKey, exercises: exercises.map(ex => ({ ex, sets: [] })) }).id);
+    onOpen(startWorkout(ctx, { date: logDate, title, routine_id: dayKey ? data.active?.id ?? null : null, day_key: dayKey, exercises: exercises.map(ex => ({ ex, sets: [] })) }).id);
 
   const weekSets = (id: keyof typeof MUSCLE_BY_ID) => analysis.muscles.find(m => m.id === id)?.weekSets ?? 0;
 
   return (
     <div className="space-y-5">
+      <Card className="p-4 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">{formatDate(today, dateFormat, { long: true, year: true })}</p>
+            <p className="font-semibold">{data.configured ? goal.label : 'Set your goal'}</p>
+          </div>
+          {data.configured && <p className="text-right shrink-0"><span className="font-display text-xl">{data.weekDone}</span><span className="text-sm text-muted"> of {plan.days} workouts this week</span></p>}
+        </div>
+        {data.configured ? (
+          <>
+            <div className="h-2 rounded-full bg-surface-2 overflow-hidden" role="progressbar" aria-label="Workouts this week" aria-valuemin={0} aria-valuemax={plan.days} aria-valuenow={Math.min(data.weekDone, plan.days)}>
+              <div className="h-full bg-accent rounded-full" style={{ width: `${Math.min(100, (data.weekDone / plan.days) * 100)}%` }} />
+            </div>
+            <p className="text-sm text-muted">{startSets(plan)} sets per exercise · rest {goal.rest} · {goal.blurb}</p>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-muted">Tell Daymark what you are training for and how often, and it will pick the routine, set counts and rep ranges to match.</p>
+            <Button variant="secondary" onClick={onSetup}>Choose my goal</Button>
+          </>
+        )}
+      </Card>
+
       {inProgress && (
         <Card className="p-4 flex items-center justify-between gap-3 border-accent">
-          <div className="min-w-0"><p className="text-xs font-semibold text-accent uppercase tracking-wide">In progress</p><p className="font-semibold truncate">{inProgress.title}</p></div>
+          <div className="min-w-0"><p className="text-xs font-semibold text-accent uppercase tracking-wide">In progress</p><p className="font-semibold truncate">{inProgress.title}</p>{inProgress.local_date !== today && <p className="text-xs text-muted">{formatDate(inProgress.local_date, dateFormat, { year: true })}</p>}</div>
           <Button icon={<Play size={16} />} onClick={() => onOpen(inProgress.id)}>Continue</Button>
         </Card>
       )}
@@ -61,7 +87,7 @@ function TodayTab({ data, place, onOpen }: { data: WorkoutData; place: Place; on
             <ul className="space-y-1.5">
               {next.day.exercises.map(id => {
                 const def = EXERCISE_BY_ID.get(id)!;
-                const s = suggestProgression(id, data.sessions, today, weekSets(def.primary));
+                const s = suggestProgression(id, data.sessions, today, weekSets(def.primary), data.plan);
                 return (
                   <li key={id} className="rounded-md border border-line px-3 py-2">
                     <p className="text-sm font-medium">{def.name}</p>
@@ -71,6 +97,9 @@ function TodayTab({ data, place, onOpen }: { data: WorkoutData; place: Place; on
               })}
             </ul>
           )}
+
+          <TextInput label="Log this workout for" type="date" value={logDate} max={today} onChange={e => e.target.value && setLogDate(e.target.value)}
+            hint={logDate === today ? 'Today. Pick an earlier day to log a workout you forgot.' : 'Back-dated: it counts on that day in your analysis and habits.'} />
 
           {next.kind === 'rest'
             ? <Button variant="secondary" block onClick={() => begin('Workout', [])}>Train anyway</Button>
@@ -132,8 +161,8 @@ export default function WorkoutPage() {
       </header>
       <Segmented label="Where do you train?" value={place} onChange={setPlace} options={[{ value: 'gym', label: 'Gym' }, { value: 'home', label: 'Home' }]} />
       <Segmented label="Workout section" value={tab} onChange={setTab}
-        options={[{ value: 'today', label: 'Today' }, { value: 'body', label: 'Body' }, { value: 'routine', label: 'Routine' }, { value: 'history', label: 'History' }]} />
-      {tab === 'today' && <TodayTab data={data} place={place} onOpen={setOpenId} />}
+        options={[{ value: 'today', label: 'Today' }, { value: 'body', label: 'Body' }, { value: 'routine', label: 'Plan' }, { value: 'history', label: 'History' }]} />
+      {tab === 'today' && <TodayTab data={data} place={place} onOpen={setOpenId} onSetup={() => setTab('routine')} />}
       {tab === 'body' && <BodyTab data={data} place={place} onOpen={setOpenId} />}
       {tab === 'routine' && <RoutineTab data={data} place={place} />}
       {tab === 'history' && <HistoryTab data={data} onOpen={setOpenId} />}

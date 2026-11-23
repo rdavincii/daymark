@@ -11,6 +11,7 @@ import { toast } from '@/lib/toast';
 import { parseRoutineDays } from '@/lib/workout/analysis';
 import { EXERCISE_BY_ID, TEMPLATES, dayMuscles, muscleLabel, type Place, type RoutineDay, type RoutineTemplate } from '@/lib/workout/catalog';
 import { ExercisePicker } from './ExercisePicker';
+import { PlanCard } from './PlanCard';
 import type { WorkoutRoutine } from '@/types/db';
 import type { WorkoutData } from './workoutData';
 
@@ -86,6 +87,7 @@ export function RoutineTab({ data, place }: { data: WorkoutData; place: Place })
 
   return (
     <div className="space-y-5">
+      <PlanCard data={data} place={place} />
       {data.routines.length === 0 ? (
         <EmptyState icon={<Check size={24} />} title="No routine yet">Pick a template below to get a rotation, or build your own. You can also train without one.</EmptyState>
       ) : (

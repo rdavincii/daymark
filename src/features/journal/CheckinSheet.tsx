@@ -16,8 +16,8 @@ export type CheckinMode = 'morning' | 'evening';
  * Closing the sheet saves what you wrote. "Finish" marks the routine done for the day.
  * (Mood here is a simple self-note. It is not a medical measurement.)
  */
-export function CheckinSheet({ open, onClose, date, mode: initialMode }: { open: boolean; onClose: () => void; date: LocalDate; mode: CheckinMode }) {
-  const { ctx, profile, dateFormat } = useSettings();
+export function CheckinSheet({ open, onClose, date, mode: initialMode, onDateChange }: { open: boolean; onClose: () => void; date: LocalDate; mode: CheckinMode; onDateChange?: (d: LocalDate) => void }) {
+  const { ctx, profile, dateFormat, today } = useSettings();
   const [mode, setMode] = useState<CheckinMode>(initialMode);
   const c = ctx.engine.get('daily_checkins', checkinId(ctx, date));
   const ck = c && !c.deleted_at ? c : null;
@@ -62,6 +62,10 @@ export function CheckinSheet({ open, onClose, date, mode: initialMode }: { open:
       </div>}>
       <div className="space-y-5">
         <Segmented label="Routine" value={mode} onChange={setMode} options={[{ value: 'morning', label: 'Morning' }, { value: 'evening', label: 'Evening' }]} />
+        {onDateChange && (
+          <TextInput label="Date" type="date" value={date} max={today}
+            onChange={e => { if (e.target.value) { persist(); onDateChange(e.target.value); } }} />
+        )}
         <p className="text-sm text-muted">Skip anything you like. You can come back and edit this later.</p>
 
         {mode === 'morning' ? (

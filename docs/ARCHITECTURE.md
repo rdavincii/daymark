@@ -58,6 +58,10 @@ All the rules are pure functions in `src/lib/workout/` (`catalog.ts` = muscles, 
 
 - **Gym or home:** a switch on the Workout page (a per-device preference, not synced). Home limits suggestions, templates and the exercise picker to bodyweight, dumbbell and skipping-rope exercises (`fitsPlace` in `catalog.ts`). Timed exercises (`unit: 'sec'`, e.g. plank, skipping) are logged in seconds in the reps box and progress by 5 seconds.
 
+- **Goal and plan:** goal (build muscle, get stronger, lose fat, general fitness), training days and experience live in the profile's `onboarding.workout` JSON (synced, no migration; read with `parsePlan`). `src/lib/workout/goals.ts` turns them into rep ranges, starting sets, weekly volume targets (`volumeScale`), rest times and a recommended template (`recommend`).
+- **Dates:** a workout can be started or moved to any past day (`startWorkout`, `moveWorkout`; never the future). Gratitude and check-in sheets on the Journal page also have a date picker.
+- **Workout → habit:** finishing a workout calls `syncWorkoutHabit`, which marks the linked habit done for the workout's date (note "Logged from a workout"). The habit is the one chosen in Workout → Plan, else an active habit named like "workout/gym/exercise", else a new "Workout" habit. Deleting, reopening or moving the workout clears that tick only if it carries the workout note, so a tick made by hand is never removed. It earns the normal habit XP once per day.
+
 IndexedDB moved to version 2 to add the two stores; the upgrade only creates missing stores, so existing data is untouched (tested).
 
 ## Not implemented
