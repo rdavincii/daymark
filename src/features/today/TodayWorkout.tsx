@@ -2,7 +2,8 @@ import { Check, Dumbbell, Play } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/ui/Button';
 import { Card } from '@/ui/Card';
-import { startWorkout } from '@/data/actions';
+import { startWorkout, workoutHabitDone } from '@/data/actions';
+import { useRows } from '@/data/DataProvider';
 import { useSettings } from '@/data/settings';
 import { EXERCISE_BY_ID } from '@/lib/workout/catalog';
 import { useWorkoutData } from '@/features/workout/workoutData';
@@ -12,10 +13,14 @@ export function TodayWorkout() {
   const { ctx, today } = useSettings();
   const data = useWorkoutData();
   const go = useNavigate();
+  useRows('habit_completions'); // re-render when the habit is ticked or unticked
   const { active, next, inProgress } = data;
   if (!active) return null;
 
-  const doneToday = data.rows.some(r => r.finished_at && r.local_date === today);
+  const loggedToday = data.rows.some(r => r.finished_at && r.local_date === today);
+  // A tick made by hand counts as done too, and unticking it brings the planned workout back.
+  const tickedToday = !loggedToday && workoutHabitDone(ctx, today);
+  const doneToday = loggedToday || tickedToday;
   const open = (id: string) => go(`/workout?open=${id}`);
   const start = () => open(startWorkout(ctx, { title: next.title, routine_id: active.id, day_key: next.day?.key ?? null, exercises: (next.day?.exercises ?? []).map(ex => ({ ex, sets: [] })) }).id);
 
@@ -28,7 +33,7 @@ export function TodayWorkout() {
           <Button icon={<Play size={16} />} onClick={() => open(inProgress.id)}>Continue</Button>
         </div>
       ) : doneToday ? (
-        <p className="flex items-center gap-2 font-medium"><Check size={18} className="text-accent" aria-hidden /> Workout done today. Nice work.</p>
+        <p className="flex items-center gap-2 font-medium"><Check size={18} className="text-accent" aria-hidden /> {tickedToday ? 'Marked done in Habits. Untick it there to see today’s plan again.' : 'Workout done today. Nice work.'}</p>
       ) : next.kind === 'rest' ? (
         <div><p className="font-semibold">Rest day</p><p className="text-sm text-muted">{next.reasons[0]}</p></div>
       ) : (
