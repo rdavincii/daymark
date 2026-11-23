@@ -1,10 +1,24 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useRows } from '@/data/DataProvider';
 import { useSettings } from '@/data/settings';
 import { toSessionData } from '@/data/actions';
 import { analyze, parseRoutineDays, suggestNext, type Analysis, type NextWorkout, type SessionData } from '@/lib/workout/analysis';
-import type { RoutineDay } from '@/lib/workout/catalog';
+import type { Place, RoutineDay } from '@/lib/workout/catalog';
 import type { WorkoutRoutine, WorkoutSession } from '@/types/db';
+
+const PLACE_KEY = 'dm-workout-place';
+
+/** Gym or home. A per-device preference (it only filters what is suggested), so it is not synced. */
+export function usePlace(): [Place, (p: Place) => void] {
+  const [place, setPlace] = useState<Place>(() => {
+    try { return localStorage.getItem(PLACE_KEY) === 'home' ? 'home' : 'gym'; } catch { return 'gym'; }
+  });
+  const set = useCallback((p: Place) => {
+    setPlace(p);
+    try { localStorage.setItem(PLACE_KEY, p); } catch { /* private mode: the choice just lasts until reload */ }
+  }, []);
+  return [place, set];
+}
 
 export interface WorkoutData {
   rows: readonly WorkoutSession[];

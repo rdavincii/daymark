@@ -6,7 +6,7 @@ import { Segmented } from '@/ui/Field';
 import { cn } from '@/lib/cn';
 import { startWorkout } from '@/data/actions';
 import { useSettings } from '@/data/settings';
-import { EXERCISES, GROUP_LABEL, MUSCLES, MUSCLE_BY_ID, type MuscleId } from '@/lib/workout/catalog';
+import { EXERCISES, GROUP_LABEL, MUSCLES, MUSCLE_BY_ID, amount, fitsPlace, type MuscleId, type Place } from '@/lib/workout/catalog';
 import { exerciseTrends, suggestProgression, type MuscleReport, type Trend } from '@/lib/workout/analysis';
 import { BodyMap, describeMuscle, type MapMode } from './BodyMap';
 import type { WorkoutData } from './workoutData';
@@ -26,10 +26,10 @@ function VolumeBar({ r }: { r: MuscleReport }) {
   );
 }
 
-function MuscleDetail({ id, data, onOpen }: { id: MuscleId; data: WorkoutData; onOpen: (sessionId: string) => void }) {
+function MuscleDetail({ id, data, place, onOpen }: { id: MuscleId; data: WorkoutData; place: Place; onOpen: (sessionId: string) => void }) {
   const { ctx, today } = useSettings();
   const r = data.analysis.muscles.find(m => m.id === id)!;
-  const picks = useMemo(() => EXERCISES.filter(e => e.primary === id).sort((a, b) => Number(b.compound) - Number(a.compound)).slice(0, 4), [id]);
+  const picks = useMemo(() => EXERCISES.filter(e => e.primary === id && fitsPlace(e, place)).sort((a, b) => Number(b.compound) - Number(a.compound)).slice(0, 4), [id, place]);
   const TrendIcon = TREND_ICON[r.trend];
 
   return (
@@ -58,7 +58,7 @@ function MuscleDetail({ id, data, onOpen }: { id: MuscleId; data: WorkoutData; o
             return (
               <li key={e.id} className="rounded-md border border-line px-3 py-2">
                 <p className="font-medium text-sm">{e.name}</p>
-                <p className="text-xs text-muted">{s.tag === 'start' ? `Start with 3 sets of ${e.reps[0]}–${e.reps[1]}` : `${s.headline} · ${s.sets} × ${s.reps}${s.kg > 0 ? ` at ${s.kg} kg` : ''}`}</p>
+                <p className="text-xs text-muted">{s.tag === 'start' ? `Start with 3 sets of ${e.reps[0]}–${amount(e.reps[1], e.unit)}` : `${s.headline} · ${s.sets} × ${amount(s.reps, s.unit)}${s.kg > 0 ? ` at ${s.kg} kg` : ''}`}</p>
               </li>
             );
           })}
@@ -68,7 +68,7 @@ function MuscleDetail({ id, data, onOpen }: { id: MuscleId; data: WorkoutData; o
   );
 }
 
-export function BodyTab({ data, onOpen }: { data: WorkoutData; onOpen: (sessionId: string) => void }) {
+export function BodyTab({ data, place, onOpen }: { data: WorkoutData; place: Place; onOpen: (sessionId: string) => void }) {
   const [mode, setMode] = useState<MapMode>('volume');
   const [selected, setSelected] = useState<MuscleId | null>(null);
   const { analysis } = data;
@@ -83,7 +83,7 @@ export function BodyTab({ data, onOpen }: { data: WorkoutData; onOpen: (sessionI
         {mode === 'volume' ? 'Darker means more sets in the last 7 days. Amber is below the usual range.' : 'Green is ready to train. Amber is still recovering.'} Tap a muscle for details.
       </p>
 
-      {selected && <MuscleDetail key={selected} id={selected} data={data} onOpen={onOpen} />}
+      {selected && <MuscleDetail key={selected} id={selected} data={data} place={place} onOpen={onOpen} />}
 
       <Section title="What the numbers say">
         <ul className="space-y-2">

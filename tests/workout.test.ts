@@ -13,7 +13,7 @@ import {
   analyze, estimate1RM, exerciseTrends, lastTrained, parseLog, parseRoutineDays, recovery, setsPerMuscle, suggestNext, suggestProgression,
   type LoggedExercise, type SessionData,
 } from '@/lib/workout/analysis';
-import { EXERCISES, MUSCLES, TEMPLATES, dayMuscles } from '@/lib/workout/catalog';
+import { EXERCISES, EXERCISE_BY_ID, MUSCLES, TEMPLATES, dayMuscles, fitsPlace, amount } from '@/lib/workout/catalog';
 
 const TODAY = '2026-11-22';
 let n = 0;
@@ -37,6 +37,44 @@ describe('catalog', () => {
     const all = new Set(TEMPLATES.flatMap(t => t.days.flatMap(d => d.exercises)));
     for (const id of all) expect(EXERCISES.some(e => e.id === id), id).toBe(true);
     for (const m of MUSCLES) expect(EXERCISES.some(e => e.primary === m.id), m.id).toBe(true);
+  });
+});
+
+describe('home workouts', () => {
+  it('home only allows bodyweight, dumbbells and a rope; the gym allows everything', () => {
+    expect(fitsPlace(EXERCISE_BY_ID.get('push-up')!, 'home')).toBe(true);
+    expect(fitsPlace(EXERCISE_BY_ID.get('pull-up')!, 'home')).toBe(true);
+    expect(fitsPlace(EXERCISE_BY_ID.get('skipping')!, 'home')).toBe(true);
+    expect(fitsPlace(EXERCISE_BY_ID.get('db-curl')!, 'home')).toBe(true);
+    expect(fitsPlace(EXERCISE_BY_ID.get('bench-press')!, 'home')).toBe(false);
+    expect(fitsPlace(EXERCISE_BY_ID.get('leg-press')!, 'home')).toBe(false);
+    expect(fitsPlace(EXERCISE_BY_ID.get('bench-press')!, 'gym')).toBe(true);
+  });
+  it('every muscle can be trained at home', () => {
+    for (const m of MUSCLES) expect(EXERCISES.some(e => e.primary === m.id && fitsPlace(e, 'home')), m.id).toBe(true);
+  });
+  it('home templates only use home equipment, and there are home and gym templates', () => {
+    const home = TEMPLATES.filter(t => t.place === 'home');
+    expect(home.length).toBeGreaterThanOrEqual(3);
+    expect(TEMPLATES.some(t => t.place === 'gym')).toBe(true);
+    for (const t of home) for (const d of t.days) for (const id of d.exercises) expect(fitsPlace(EXERCISE_BY_ID.get(id)!, 'home'), `${t.id}/${id}`).toBe(true);
+  });
+  it('timed exercises (skipping, plank) are logged in seconds and progress by 5 seconds', () => {
+    expect(amount(45, 'sec')).toBe('45s');
+    expect(amount(12, 'reps')).toBe('12');
+    const start = suggestProgression('skipping', [], TODAY, 0);
+    expect(start).toMatchObject({ tag: 'start', unit: 'sec' });
+    expect(start.headline).toMatch(/seconds/);
+    const plank = (secs: number) => sess('2026-11-18', [ex('plank', sets(3, secs, 0))]);
+    expect(suggestProgression('plank', [plank(40)], TODAY, 12)).toMatchObject({ tag: 'add_rep', reps: 45, unit: 'sec' });
+    expect(suggestProgression('plank', [plank(88)], TODAY, 12).reps).toBe(90);
+    expect(suggestProgression('plank', [plank(90)], TODAY, 12).tag).toBe('harder');
+    expect(suggestProgression('bench-press', [], TODAY, 12).unit).toBe('reps');
+  });
+  it('skipping counts toward calves and is never treated as a weighted lift', () => {
+    const w = setsPerMuscle([sess(TODAY, [ex('skipping', sets(3, 60, 0))])], TODAY, TODAY);
+    expect(w.calves).toBe(3);
+    expect(exerciseTrends([sess('2026-11-01', [ex('skipping', sets(3, 60, 0))]), sess('2026-11-08', [ex('skipping', sets(3, 90, 0))])], TODAY)).toEqual([]);
   });
 });
 

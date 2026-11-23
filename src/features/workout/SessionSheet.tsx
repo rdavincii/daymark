@@ -10,7 +10,7 @@ import { useSettings } from '@/data/settings';
 import { deleteWorkout, finishWorkout, reopenWorkout, saveWorkoutLog, toSessionData } from '@/data/actions';
 import { addDays } from '@/lib/dates';
 import { toast } from '@/lib/toast';
-import { muscleLabel } from '@/lib/workout/catalog';
+import { amount, muscleLabel, type Place } from '@/lib/workout/catalog';
 import { parseLog, resolve, setsPerMuscle, suggestProgression, type LoggedExercise, type WorkoutSet } from '@/lib/workout/analysis';
 import { ExercisePicker } from './ExercisePicker';
 
@@ -36,7 +36,7 @@ function NumInput({ value, onCommit, label, max, decimal }: { value: number; onC
   );
 }
 
-export function SessionSheet({ id, onClose }: { id: string | null; onClose: () => void }) {
+export function SessionSheet({ id, place, onClose }: { id: string | null; place: Place; onClose: () => void }) {
   const { ctx, today } = useSettings();
   const rows = useRows('workout_sessions');
   const confirm = useConfirm();
@@ -95,20 +95,20 @@ export function SessionSheet({ id, onClose }: { id: string | null; onClose: () =
 
                 <div className="rounded-md bg-accent-soft text-accent px-3 py-2 text-sm">
                   <p className="font-semibold">{sug.headline}</p>
-                  {sug.tag !== 'start' && <p className="text-xs mt-0.5">Target: {sug.sets} × {sug.reps}{sug.kg > 0 ? ` at ${sug.kg} kg` : ''}</p>}
+                  {sug.tag !== 'start' && <p className="text-xs mt-0.5">Target: {sug.sets} × {amount(sug.reps, sug.unit)}{sug.kg > 0 ? ` at ${sug.kg} kg` : ''}</p>}
                   <ul className="text-xs mt-1 space-y-0.5 text-ink/80">{sug.reasons.map((t, i) => <li key={i}>{t}</li>)}</ul>
                 </div>
 
                 {e.sets.length > 0 && (
                   <div className="space-y-2">
                     <div className="grid grid-cols-[2rem_1fr_1fr_2.75rem] gap-2 text-xs text-muted text-center px-0.5">
-                      <span>Set</span><span>kg</span><span>Reps</span><span />
+                      <span>Set</span><span>kg</span><span>{sug.unit === 'sec' ? 'Seconds' : 'Reps'}</span><span />
                     </div>
                     {e.sets.map((s, si) => (
                       <div key={si} className="grid grid-cols-[2rem_1fr_1fr_2.75rem] gap-2 items-center">
                         <span className="text-sm text-muted text-center">{si + 1}</span>
                         <NumInput decimal max={1000} label={`Set ${si + 1} weight in kilograms`} value={s.kg} onCommit={kg => setSets(ei, e.sets.map((x, i) => (i === si ? { ...x, kg } : x)))} />
-                        <NumInput max={1000} label={`Set ${si + 1} reps`} value={s.reps} onCommit={reps => setSets(ei, e.sets.map((x, i) => (i === si ? { ...x, reps } : x)))} />
+                        <NumInput max={1000} label={`Set ${si + 1} ${sug.unit === 'sec' ? 'seconds' : 'reps'}`} value={s.reps} onCommit={reps => setSets(ei, e.sets.map((x, i) => (i === si ? { ...x, reps } : x)))} />
                         <IconButton label={`Remove set ${si + 1}`} onClick={() => setSets(ei, e.sets.filter((_, i) => i !== si))}><X size={16} /></IconButton>
                       </div>
                     ))}
@@ -121,7 +121,7 @@ export function SessionSheet({ id, onClose }: { id: string | null; onClose: () =
                   {e.sets.length === 0 && sug.tag !== 'start' && (
                     <Button size="sm" variant="soft" icon={<Wand2 size={16} />}
                       onClick={() => setSets(ei, Array.from({ length: sug.sets }, () => ({ reps: sug.reps, kg: sug.kg })))}>
-                      Fill target: {sug.sets} × {sug.reps}{kgText(sug.kg)}
+                      Fill target: {sug.sets} × {amount(sug.reps, sug.unit)}{kgText(sug.kg)}
                     </Button>
                   )}
                 </div>
@@ -134,7 +134,7 @@ export function SessionSheet({ id, onClose }: { id: string | null; onClose: () =
             onBlur={e => { if ((row.note ?? '') !== e.target.value.trim()) saveWorkoutLog(ctx, row.id, exercises, { note: e.target.value }); }} />
         </div>
       </Sheet>
-      <ExercisePicker open={picking} onClose={() => setPicking(false)} onPick={e => save([...exercises, e])} />
+      <ExercisePicker open={picking} place={place} onClose={() => setPicking(false)} onPick={e => save([...exercises, e])} />
     </>
   );
 }

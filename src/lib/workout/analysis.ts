@@ -10,7 +10,7 @@
 import { addDays, diffDays, type LocalDate } from '@/lib/dates';
 import {
   EXERCISE_BY_ID, MUSCLES, MUSCLE_BY_ID, GROUP_LABEL, dayMuscles, isMuscleId,
-  type ExerciseDef, type FocusGroup, type MuscleId, type RoutineDay,
+  type ExerciseDef, type FocusGroup, type MuscleId, type RepUnit, type RoutineDay,
 } from './catalog';
 
 export interface WorkoutSet { reps: number; kg: number }
@@ -295,6 +295,7 @@ export function suggestNext(sessions: readonly SessionData[], days: readonly Rou
 export interface Suggestion {
   tag: 'start' | 'add_rep' | 'add_weight' | 'hold' | 'deload' | 'harder';
   sets: number; reps: number; kg: number;
+  unit: RepUnit;
   headline: string;
   reasons: string[];
   last: { date: LocalDate; kg: number; reps: number[] } | null;
@@ -329,15 +330,19 @@ export function suggestProgression(exId: string, sessions: readonly SessionData[
   const res = resolve({ ex: exId, ...customHint(exId, sessions) });
   const def = res?.def ?? null;
   const [lo, hi] = def?.reps ?? [8, 12];
+  const unit: RepUnit = def?.unit ?? 'reps';
+  const timed = unit === 'sec';
+  const bump = timed ? 5 : 1;
+  const amt = (n: number) => `${n} ${timed ? 'seconds' : 'reps'}`;
   const step = def?.step ?? 2.5;
   const hist = occurrences(exId, sessions, today);
   const lastOcc = hist[hist.length - 1];
 
   if (!lastOcc) {
     return {
-      tag: 'start', sets: 3, reps: hi, kg: 0, last: null,
-      headline: `Start with 3 sets of ${lo}-${hi}`,
-      reasons: [`No history yet. Pick a weight you could lift about ${hi + 2} times, so ${hi} reps feels hard but clean.`],
+      tag: 'start', sets: 3, reps: hi, kg: 0, unit, last: null,
+      headline: `Start with 3 sets of ${lo}-${amt(hi)}`,
+      reasons: [timed ? `No history yet. Work for ${lo}-${hi} seconds a set and rest about a minute between sets.` : `No history yet. Pick a weight you could lift about ${hi + 2} times, so ${hi} reps feels hard but clean.`],
     };
   }
 
@@ -348,7 +353,7 @@ export function suggestProgression(exId: string, sessions: readonly SessionData[
   const inc = bodyweight ? 0 : Math.max(0.5, Math.min(step, Math.round(kg * 0.05 * 2) / 2));
   const last = { date: lastOcc.date, kg, reps: lastOcc.reps };
   const where = bodyweight ? '' : ` at ${kg} kg`;
-  const lastLine = `Last time: ${lastOcc.reps.join(', ')} reps${where}.`;
+  const lastLine = `Last time: ${lastOcc.reps.join(', ')} ${timed ? 'seconds' : 'reps'}${where}.`;
 
   let tag: Suggestion['tag'];
   let sets = n, reps: number, nextKg = kg, headline: string;
@@ -361,8 +366,8 @@ export function suggestProgression(exId: string, sessions: readonly SessionData[
   if (bodyweight) {
     if (minReps >= hi) {
       tag = 'harder'; reps = lo; headline = 'Make it harder';
-      reasons.push(`Every set reached ${hi}+ reps. Add weight or move to a harder variation, then restart near ${lo} reps.`);
-    } else { tag = 'add_rep'; reps = Math.min(hi, minReps + 1); headline = `Aim for ${reps} reps on every set`; reasons.push('Add a rep to your weakest set.'); }
+      reasons.push(`Every set reached ${amt(hi)}. Add weight, a harder variation or less rest, then restart near ${lo}.`);
+    } else { tag = 'add_rep'; reps = Math.min(hi, minReps + bump); headline = `Aim for ${amt(reps)} on every set`; reasons.push(`Add ${timed ? '5 seconds' : 'a rep'} to your weakest set.`); }
   } else if (stalled) {
     tag = 'deload'; nextKg = roundKg(kg * 0.9); reps = hi; sets = Math.max(2, n - 1);
     headline = `Deload to ${nextKg} kg`;
@@ -391,7 +396,7 @@ export function suggestProgression(exId: string, sessions: readonly SessionData[
     else if (weekSets > m.weeklySets[1] && (tag === 'hold' || stalled) && sets > 2) { sets -= 1; reasons.push(`${m.label} is above about ${m.weeklySets[1]} weekly sets. One fewer set may help you recover.`); }
   }
 
-  return { tag, sets, reps, kg: nextKg, headline, reasons, last };
+  return { tag, sets, reps, kg: nextKg, unit, headline, reasons, last };
 }
 
 /** Custom exercises carry their own muscles; find them from the most recent time they were logged. */

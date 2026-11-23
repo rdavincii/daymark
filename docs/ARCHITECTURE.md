@@ -56,6 +56,8 @@ All the rules are pure functions in `src/lib/workout/` (`catalog.ts` = muscles, 
 - **Suggestions:** double progression. Reach the top of the exercise's rep range on every working set, then add weight and restart at the bottom. Three flat sessions or repeated misses suggest a deload. The set count nudges up or down against the muscle's weekly range.
 - Recovery hours, weekly set ranges and rep ranges are rules of thumb, not medical advice.
 
+- **Gym or home:** a switch on the Workout page (a per-device preference, not synced). Home limits suggestions, templates and the exercise picker to bodyweight, dumbbell and skipping-rope exercises (`fitsPlace` in `catalog.ts`). Timed exercises (`unit: 'sec'`, e.g. plank, skipping) are logged in seconds in the reps box and progress by 5 seconds.
+
 IndexedDB moved to version 2 to add the two stores; the upgrade only creates missing stores, so existing data is untouched (tested).
 
 ## Not implemented
