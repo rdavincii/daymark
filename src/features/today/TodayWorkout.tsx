@@ -1,5 +1,5 @@
 import { Check, Dumbbell, Play } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@/ui/Button';
 import { Card } from '@/ui/Card';
 import { startWorkout, workoutHabitDone } from '@/data/actions';
@@ -22,7 +22,8 @@ export function TodayWorkout() {
   const tickedToday = !loggedToday && workoutHabitDone(ctx, today);
   const doneToday = loggedToday || tickedToday;
   const open = (id: string) => go(`/workout?open=${id}`);
-  const start = () => open(startWorkout(ctx, { title: next.title, routine_id: active.id, day_key: next.day?.key ?? null, exercises: (next.day?.exercises ?? []).map(ex => ({ ex, sets: [] })) }).id);
+  const startFrom = (n: typeof next) => open(startWorkout(ctx, { title: n.title, routine_id: active!.id, day_key: n.day?.key ?? null, exercises: (n.day?.exercises ?? []).map(ex => ({ ex, sets: [] })) }).id);
+  const start = () => startFrom(next);
 
   return (
     <Card className="p-4 space-y-3">
@@ -35,7 +36,10 @@ export function TodayWorkout() {
       ) : doneToday ? (
         <p className="flex items-center gap-2 font-medium"><Check size={18} className="text-accent" aria-hidden /> {tickedToday ? 'Marked done in Habits. Untick it there to see today’s plan again.' : 'Workout done today. Nice work.'}</p>
       ) : next.kind === 'rest' ? (
-        <div><p className="font-semibold">Rest day</p><p className="text-sm text-muted">{next.reasons[0]}</p></div>
+        <div className="space-y-2">
+          <div><p className="font-semibold">{data.restDay ? 'Rest day' : next.title}</p><p className="text-sm text-muted">{next.reasons.join(' ')}</p></div>
+          {data.restDay && <Button variant="secondary" block onClick={() => (data.ifTrain.day ? startFrom(data.ifTrain) : open(startWorkout(ctx, { title: 'Workout' }).id))}>Train anyway</Button>}
+        </div>
       ) : (
         <>
           <div>
@@ -46,6 +50,7 @@ export function TodayWorkout() {
           <Button block icon={<Play size={18} />} onClick={start}>Start workout</Button>
         </>
       )}
+      {!data.daysChosen && <p className="text-xs text-muted">Which days do you train? <Link to="/workout?tab=routine" className="underline text-accent">Choose training and rest days</Link></p>}
     </Card>
   );
 }

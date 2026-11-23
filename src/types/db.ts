@@ -57,7 +57,7 @@ export interface OnboardingState {
    * JSON column so it syncs across devices without a database change. Read it with parsePlan().
    * habit_id is a habit id, or 'off' to turn the automatic tick off.
    */
-  workout?: { goal?: string; days?: number; level?: string; habit_id?: string };
+  workout?: { goal?: string; days?: number; level?: string; habit_id?: string; weekdays?: number[] };
 }
 
 export interface Habit extends OwnedRow {

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Dumbbell, Play } from 'lucide-react';
+import { Check, Dumbbell, Play } from 'lucide-react';
 import { Button } from '@/ui/Button';
 import { Card, EmptyState, Section } from '@/ui/Card';
 import { Segmented, TextInput } from '@/ui/Field';
 import { startWorkout } from '@/data/actions';
 import { useSettings } from '@/data/settings';
-import { formatDate } from '@/lib/dates';
+import { cn } from '@/lib/cn';
+import { formatDate, weekdayName } from '@/lib/dates';
 import { EXERCISES, EXERCISE_BY_ID, MUSCLE_BY_ID, amount, fitsPlace, muscleLabel, type Place } from '@/lib/workout/catalog';
 import { sessionTotals, suggestProgression, type Need, type SessionData } from '@/lib/workout/analysis';
 import { GOALS, startSets } from '@/lib/workout/goals';
@@ -22,6 +23,31 @@ function exercisesFor(muscles: Need[], place: Place): string[] {
   const picks = muscles.filter(m => m.score > 0.05).slice(0, 4);
   const mine = (id: string) => EXERCISES.filter(e => e.primary === id && fitsPlace(e, place));
   return (picks.length ? picks : muscles.slice(0, 3)).map(m => (mine(m.id).find(e => e.compound) ?? mine(m.id)[0])?.id).filter((x): x is string => !!x);
+}
+
+
+/** The week on the person's chosen days: what is done, what is planned on each training day, and the rest days. */
+function WeekStrip({ data, onSetup }: { data: WorkoutData; onSetup: () => void }) {
+  return (
+    <Card className="p-3 space-y-2">
+      <ol className="grid grid-cols-7 gap-1.5" aria-label="This week's plan">
+        {data.week.map(d => (
+          <li key={d.date} className={cn('rounded-md border px-1 py-2 text-center min-w-0', d.isToday ? 'border-accent bg-accent-soft' : 'border-line')}
+            aria-label={`${weekdayName(d.weekday, true)}: ${d.done ? `done, ${d.label}` : d.kind === 'rest' ? 'rest day' : d.missed ? 'missed' : d.label ?? 'workout'}`}>
+            <p className="text-[11px] font-semibold text-muted">{weekdayName(d.weekday)}</p>
+            <p className="h-5 grid place-items-center text-accent">{d.done ? <Check size={16} aria-hidden /> : d.kind === 'rest' ? <span className="text-[11px] text-muted">Rest</span> : <Dumbbell size={14} aria-hidden className={d.missed ? 'text-muted' : ''} />}</p>
+            <p className="text-[10px] leading-tight text-muted truncate">{d.kind === 'train' || d.done ? (d.label ?? (d.missed ? 'Missed' : '')) : ''}</p>
+          </li>
+        ))}
+      </ol>
+      {!data.daysChosen && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs text-muted">These are suggested days. Choose the days you actually train; the rest become rest days.</p>
+          <Button size="sm" variant="secondary" onClick={onSetup}>Choose days</Button>
+        </div>
+      )}
+    </Card>
+  );
 }
 
 function TodayTab({ data, place, onOpen, onSetup }: { data: WorkoutData; place: Place; onOpen: (id: string) => void; onSetup: () => void }) {
@@ -59,6 +85,8 @@ function TodayTab({ data, place, onOpen, onSetup }: { data: WorkoutData; place: 
           </>
         )}
       </Card>
+
+      {data.configured && <WeekStrip data={data} onSetup={onSetup} />}
 
       {inProgress && (
         <Card className="p-4 flex items-center justify-between gap-3 border-accent">
@@ -103,7 +131,7 @@ function TodayTab({ data, place, onOpen, onSetup }: { data: WorkoutData; place: 
             hint={logDate === today ? 'Today. Pick an earlier day to log a workout you forgot.' : 'Back-dated: it counts on that day in your analysis and habits.'} />
 
           {next.kind === 'rest'
-            ? <Button variant="secondary" block onClick={() => begin('Workout', [])}>Train anyway</Button>
+            ? <Button variant="secondary" block onClick={() => data.ifTrain.day ? begin(data.ifTrain.title, data.ifTrain.day.exercises, data.ifTrain.day.key) : begin('Workout', [])}>{data.restDay ? 'Train anyway' : 'Start an empty workout'}</Button>
             : <Button block icon={<Play size={18} />} onClick={() => begin(next.title, next.day ? next.day.exercises : exercisesFor(next.muscles, place), next.day?.key ?? null)}>Start {next.title.toLowerCase()}</Button>}
         </Card>
       </Section>
@@ -157,7 +185,9 @@ export default function WorkoutPage() {
   const [params, setParams] = useSearchParams();
   useEffect(() => {
     const id = params.get('open');
-    if (id) { setOpenId(id); setParams({}, { replace: true }); }
+    const t = params.get('tab');
+    if (t === 'routine') setTab('routine');
+    if (id || t) { if (id) setOpenId(id); setParams({}, { replace: true }); }
   }, [params, setParams]);
 
   return (

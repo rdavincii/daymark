@@ -7,6 +7,8 @@ import { useRows } from '@/data/DataProvider';
 import { useSettings } from '@/data/settings';
 import { createRoutine, setActiveRoutine, setWorkoutPrefs } from '@/data/actions';
 import { cn } from '@/lib/cn';
+import { weekdayName } from '@/lib/dates';
+import { suggestedWeekdays } from '@/lib/workout/week';
 import { toast } from '@/lib/toast';
 import { EXERCISE_BY_ID, type Place } from '@/lib/workout/catalog';
 import { GOALS, GOAL_IDS, LEVELS, LEVEL_IDS, recommend, startSets, type Goal, type Level } from '@/lib/workout/goals';
@@ -21,7 +23,10 @@ export function PlanCard({ data, place }: { data: WorkoutData; place: Place }) {
   const using = data.active?.name === rec.name;
 
   // Always save all three together so the plan counts as chosen even if only one was changed.
-  const save = (patch: Partial<{ goal: Goal; days: number; level: Level }>) => setWorkoutPrefs(ctx, { goal: plan.goal, days: plan.days, level: plan.level, ...patch });
+  const save = (patch: Partial<{ goal: Goal; days: number; level: Level; weekdays: number[] }>) => setWorkoutPrefs(ctx, { goal: plan.goal, days: plan.days, level: plan.level, ...patch });
+  // The chosen weekdays are the source of truth for how many days a week; the count and the days are always saved together.
+  const setDays = (weekdays: number[]) => weekdays.length >= 1 && save({ weekdays, days: weekdays.length });
+  const toggle = (d: number) => setDays(data.weekdays.includes(d) ? data.weekdays.filter(x => x !== d) : [...data.weekdays, d]);
 
   function adopt() {
     const r = createRoutine(ctx, { name: rec.name, days: rec.days });
@@ -46,7 +51,18 @@ export function PlanCard({ data, place }: { data: WorkoutData; place: Place }) {
         ))}
       </div>
 
-      <Segmented label="Training days a week" value={plan.days} onChange={days => save({ days })} options={[2, 3, 4, 5, 6].map(n => ({ value: n, label: `${n}` }))} />
+      <Segmented label="Training days a week" value={plan.days} onChange={days => save({ days, weekdays: suggestedWeekdays(days) })} options={[2, 3, 4, 5, 6].map(n => ({ value: n, label: `${n}` }))} />
+      <div role="group" aria-label="Which days do you train?" className="space-y-2">
+        <p className="text-sm font-medium">Which days do you train?</p>
+        <div className="flex flex-wrap gap-2">
+          {[1, 2, 3, 4, 5, 6, 0].map(d => {
+            const on = data.weekdays.includes(d);
+            return <button key={d} type="button" aria-pressed={on} onClick={() => toggle(d)}
+              className={cn('press min-h-11 min-w-12 rounded-md border px-3 text-sm font-medium', on ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-surface')}>{weekdayName(d)}</button>;
+          })}
+        </div>
+        <p className="text-xs text-muted">{data.weekdays.length} training {data.weekdays.length === 1 ? 'day' : 'days'}; {7 - data.weekdays.length} rest. {data.daysChosen ? '' : 'Tap a day to confirm your own days. '}Daymark plans the routine on these days and shows the rest of the week as rest days.</p>
+      </div>
       <Segmented label="Experience" value={plan.level} onChange={level => save({ level })} options={LEVEL_IDS.map(l => ({ value: l, label: LEVELS[l].label }))} />
       <p className="text-xs text-muted -mt-3">{LEVELS[plan.level].blurb}</p>
 

@@ -64,6 +64,8 @@ All the rules are pure functions in `src/lib/workout/` (`catalog.ts` = muscles, 
 
 IndexedDB moved to version 2 to add the two stores; the upgrade only creates missing stores, so existing data is untouched (tested).
 
+- Training and rest days: `profiles.onboarding.workout.weekdays` (0 = Sunday) are the days the person trains; the rest are rest days, and the count of days is always saved with them. `lib/workout/week.ts` lays the routine days onto them in rotation (`weekPlan`), flags missed days, and says when today is a rest day (only once days are chosen). On a rest day Today and Workout show the rest message and the next session, with "Train anyway".
+
 ### Today card and Apple Watch
 - Once a routine is active, Today shows `TodayWorkout`: the suggested day with its exercises, Start (opens `/workout?open=<session id>`), Continue if one is in progress, or done/rest states.
 - Apple Watch: `WatchCard` (Plan tab) copies a routine day as plain text and walks through building a Custom workout in the Watch Workout app. Watch custom workouts are time/distance/open intervals only (no exercise names or reps), so the card suggests one Work interval per set plus a Recovery interval for rest. A PWA cannot be a watchOS app, start the Watch app or read HealthKit; no calendar/.ics export (the user declined it).
