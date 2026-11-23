@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, ListChecks, Plus } from 'lucide-react';
 import { Button } from '@/ui/Button';
 import { Chip } from '@/ui/Field';
-import { EmptyState } from '@/ui/Card';
+import { Card, EmptyState } from '@/ui/Card';
 import { useHabitData } from './habitData';
 import { HabitRow } from './HabitRow';
 import { HabitForm, categoryLabel } from './HabitForm';
 import { StarterPicker } from './StarterPicker';
+import { Garden } from './Garden';
 import { restoreHabit } from '@/data/actions';
 import { useSettings } from '@/data/settings';
 import { Icon } from '@/ui/Icon';
@@ -37,6 +38,7 @@ export function HabitsPage() {
         </div>
       ) : (
         <>
+          <Card className="p-3"><Garden data={data} /><p className="text-xs text-muted text-center mt-1">Each habit is a flower. It grows a little every day you do it.</p></Card>
           {cats.length > 1 && (
             <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 dm-fade-x" role="group" aria-label="Filter by category">
               <Chip selected={filter === 'all'} onClick={() => setFilter('all')}>All</Chip>

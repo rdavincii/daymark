@@ -24,6 +24,7 @@ import { useCheckins, useGratitude } from '@/features/journal/journalData';
 import { gratitudePrompt } from '@/features/journal/prompts';
 import { quoteFor } from '@/lib/quotes';
 import { TodayWorkout } from './TodayWorkout';
+import { Garden } from '@/features/habits/Garden';
 import { TodayWater } from './TodayWater';
 
 export default function TodayPage() {
@@ -138,6 +139,8 @@ export default function TodayPage() {
           </div>
         </Card>
       )}
+
+      {data.active.length > 0 && <Section title="Your garden"><Card className="p-2"><Garden data={data} compact /></Card></Section>}
 
       <div className="grid grid-cols-2 gap-3">
         <Button variant="secondary" icon={<Sun size={18} />} aria-label="Morning check-in" onClick={() => setSheet({ kind: 'checkin', mode: 'morning' })}>{ck?.morning_completed_at ? 'Morning ✓' : 'Morning'}</Button>
