@@ -33,14 +33,17 @@ function Pair({ children }: { children: ReactNode }) {
 }
 
 /** A tappable muscle: one focusable button for the whole muscle (both sides). */
-function Region({ id, report, mode, selected, onSelect, children }: {
-  id: MuscleId; report: MuscleReport | undefined; mode: MapMode; selected: boolean; onSelect: (id: MuscleId) => void; children: ReactNode;
+function Region({ id, report, mode, selected, onSelect, fill, children }: {
+  id: MuscleId; report: MuscleReport | undefined; mode: MapMode; selected: boolean; onSelect?: (id: MuscleId) => void; fill: string; children: ReactNode;
 }) {
+  const style = { fill, stroke: selected ? 'var(--c-ink)' : 'var(--c-line-strong)', strokeWidth: selected ? 2.2 : 0.8, strokeLinejoin: 'round' as const };
+  // Without onSelect (the small single-muscle figures) the muscle is just a picture, not a button.
+  if (!onSelect) return <g style={style} aria-hidden="true">{children}</g>;
   return (
     <g
       role="button" tabIndex={0} aria-pressed={selected} aria-label={report ? describeMuscle(report, mode) : id}
       className="cursor-pointer outline-none focus-visible:[&>*]:stroke-[2.5]"
-      style={{ fill: muscleFill(report, mode), stroke: selected ? 'var(--c-ink)' : 'var(--c-line-strong)', strokeWidth: selected ? 2.2 : 0.8, strokeLinejoin: 'round' }}
+      style={style}
       onClick={() => onSelect(id)}
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(id); } }}
     >{children}</g>
@@ -60,17 +63,24 @@ function Silhouette() {
   );
 }
 
-interface Props { reports: readonly MuscleReport[]; mode: MapMode; selected: MuscleId | null; onSelect: (id: MuscleId) => void }
+interface Props {
+  reports: readonly MuscleReport[]; mode: MapMode; selected: MuscleId | null;
+  onSelect?: (id: MuscleId) => void;
+  /** Show only this muscle highlighted, ignoring the reports (used for a "what does this train?" picture). */
+  only?: readonly MuscleId[];
+  className?: string;
+}
 
-export function BodyMap({ reports, mode, selected, onSelect }: Props) {
+export function BodyMap({ reports, mode, selected, onSelect, only, className }: Props) {
   const by = new Map(reports.map(r => [r.id, r]));
   const R = (id: MuscleId, children: ReactNode) => (
-    <Region id={id} report={by.get(id)} mode={mode} selected={selected === id} onSelect={onSelect}>{children}</Region>
+    <Region id={id} report={by.get(id)} mode={mode} selected={selected === id} onSelect={onSelect}
+      fill={only ? (only.includes(id) ? 'var(--c-accent)' : 'var(--c-surface)') : muscleFill(by.get(id), mode)}>{children}</Region>
   );
   const arm = 'rotate(7 56 112)';
 
   return (
-    <div className="grid grid-cols-2 gap-2 sm:gap-6 max-w-md mx-auto">
+    <div className={cn('grid grid-cols-2 gap-2 sm:gap-6 mx-auto', className ?? 'max-w-md')}>
       {(['Front', 'Back'] as const).map(side => (
         <figure key={side} className="m-0">
           <svg viewBox="0 0 200 410" className="w-full h-auto" role="group" aria-label={`${side} view of the body`}>

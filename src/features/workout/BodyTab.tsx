@@ -4,6 +4,7 @@ import { Button } from '@/ui/Button';
 import { Card, Section } from '@/ui/Card';
 import { Segmented } from '@/ui/Field';
 import { cn } from '@/lib/cn';
+import { addDays, formatDate } from '@/lib/dates';
 import { startWorkout } from '@/data/actions';
 import { useSettings } from '@/data/settings';
 import { EXERCISES, GROUP_LABEL, MUSCLES, MUSCLE_BY_ID, amount, fitsPlace, type MuscleId, type Place } from '@/lib/workout/catalog';
@@ -27,7 +28,7 @@ function VolumeBar({ r }: { r: MuscleReport }) {
 }
 
 function MuscleDetail({ id, data, place, onOpen }: { id: MuscleId; data: WorkoutData; place: Place; onOpen: (sessionId: string) => void }) {
-  const { ctx, today } = useSettings();
+  const { ctx, today, dateFormat } = useSettings();
   const r = data.analysis.muscles.find(m => m.id === id)!;
   const picks = useMemo(() => EXERCISES.filter(e => e.primary === id && fitsPlace(e, place)).sort((a, b) => Number(b.compound) - Number(a.compound)).slice(0, 4), [id, place]);
   const TrendIcon = TREND_ICON[r.trend];
@@ -43,9 +44,11 @@ function MuscleDetail({ id, data, place, onOpen }: { id: MuscleId; data: Workout
           onClick={() => onOpen(startWorkout(ctx, { title: `${r.label} focus`, exercises: picks.slice(0, 3).map(e => ({ ex: e.id, sets: [] })) }).id)}>Train</Button>
       </div>
 
+      <BodyMap reports={[]} mode="volume" selected={null} only={[id]} className="max-w-[11rem]" />
+
       <dl className="grid grid-cols-3 gap-2 text-center">
         <div className="rounded-md bg-surface-2 py-2"><dt className="text-xs text-muted">This week</dt><dd className="font-display text-lg">{r.weekSets}</dd></div>
-        <div className="rounded-md bg-surface-2 py-2"><dt className="text-xs text-muted">Last trained</dt><dd className="text-sm font-medium pt-1">{r.daysSince === null ? 'Never' : r.daysSince === 0 ? 'Today' : `${r.daysSince}d ago`}</dd></div>
+        <div className="rounded-md bg-surface-2 py-2"><dt className="text-xs text-muted">Last trained</dt><dd className="text-sm font-medium pt-1">{r.daysSince === null ? 'Never' : formatDate(addDays(today, -r.daysSince), dateFormat)}{r.daysSince !== null && r.daysSince > 0 ? <span className="block text-xs font-normal text-muted">{r.daysSince}d ago</span> : null}</dd></div>
         <div className="rounded-md bg-surface-2 py-2"><dt className="text-xs text-muted">Recovery</dt><dd className="text-sm font-medium pt-1">{r.daysSince === null ? '–' : r.readyInDays > 0 ? `${r.readyInDays}d to go` : 'Ready'}</dd></div>
       </dl>
       <p className="text-sm flex items-center gap-2 text-muted"><TrendIcon size={16} aria-hidden /> {TREND_TEXT[r.trend]} ({r.avgSets} sets a week before this one).</p>
@@ -54,7 +57,7 @@ function MuscleDetail({ id, data, place, onOpen }: { id: MuscleId; data: Workout
         <h4 className="text-sm font-semibold mb-2">Exercises and next target</h4>
         <ul className="space-y-2">
           {picks.map(e => {
-            const s = suggestProgression(e.id, data.sessions, today, r.weekSets);
+            const s = suggestProgression(e.id, data.sessions, today, r.weekSets, data.plan);
             return (
               <li key={e.id} className="rounded-md border border-line px-3 py-2">
                 <p className="font-medium text-sm">{e.name}</p>

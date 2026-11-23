@@ -139,7 +139,7 @@ function GratitudeTab() {
         </div>
       </Section>
 
-      {sheetDate && <GratitudeSheet key={sheetDate} open onClose={() => setSheetDate(null)} date={sheetDate} />}
+      {sheetDate && <GratitudeSheet key={sheetDate} open onClose={() => setSheetDate(null)} date={sheetDate} onDateChange={setSheetDate} />}
     </div>
   );
 }
@@ -217,7 +217,7 @@ function ReflectionsTab() {
           ))}
         </ul>
       )}
-      {open && <CheckinSheet key={`${open.date}${open.mode}`} open onClose={() => setOpen(null)} date={open.date} mode={open.mode} />}
+      {open && <CheckinSheet key={`${open.date}${open.mode}`} open onClose={() => setOpen(null)} date={open.date} mode={open.mode} onDateChange={d => setOpen(o => o && { ...o, date: d })} />}
     </div>
   );
 }

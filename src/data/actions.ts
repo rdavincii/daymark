@@ -15,9 +15,10 @@ import {
 import { entryStreak, isScheduled, streaks, type Completion } from '@/lib/streaks';
 import { toast } from '@/lib/toast';
 import { parseLog, sessionTotals, type LoggedExercise } from '@/lib/workout/analysis';
+import { parsePlan } from '@/lib/workout/goals';
 import type { RoutineDay } from '@/lib/workout/catalog';
 import type {
-  DailyCheckin, GratitudeEntry, Habit, HabitCategory, FrequencyType, Plan, PlanKind, Recurrence, WorkoutSession,
+  DailyCheckin, GratitudeEntry, Habit, HabitCategory, FrequencyType, OnboardingState, Plan, PlanKind, Recurrence, WorkoutSession,
 } from '@/types/db';
 
 export interface Ctx {
@@ -374,7 +375,7 @@ function cleanExercises(list: LoggedExercise[]): LoggedExercise[] {
 
 export function startWorkout(ctx: Ctx, input: { title: string; date?: LocalDate; routine_id?: string | null; day_key?: string | null; exercises?: LoggedExercise[] }): WorkoutSession {
   return ctx.engine.upsert('workout_sessions', uuid(), {}, {
-    ...SESSION_DEFAULTS, local_date: input.date ?? ctx.today, title: input.title.trim().slice(0, 80) || 'Workout',
+    ...SESSION_DEFAULTS, local_date: input.date && input.date <= ctx.today ? input.date : ctx.today, title: input.title.trim().slice(0, 80) || 'Workout',
     routine_id: input.routine_id ?? null, day_key: input.day_key ?? null, log: { exercises: cleanExercises(input.exercises ?? []) },
   });
 }
@@ -386,21 +387,99 @@ export function saveWorkoutLog(ctx: Ctx, id: string, exercises: LoggedExercise[]
   ctx.engine.upsert('workout_sessions', id, patch);
 }
 
-/** Mark the workout finished. XP is awarded once per workout and only if at least one set was logged. */
-export function finishWorkout(ctx: Ctx, id: string, durationMin: number | null = null): boolean {
+/**
+ * Mark the workout finished. XP is awarded once per workout and only if at least one set was logged.
+ * Also ticks the linked habit for the workout's date. Returns null if nothing could be finished.
+ */
+export function finishWorkout(ctx: Ctx, id: string, durationMin: number | null = null): { habit: string | null; created: boolean } | null {
   const s = ctx.engine.get('workout_sessions', id);
-  if (!s || s.deleted_at) return false;
+  if (!s || s.deleted_at) return null;
   const logged = sessionTotals(toSessionData(s)).sets > 0;
-  if (!logged) return false;
+  if (!logged) return null;
   const mins = durationMin !== null && Number.isFinite(durationMin) ? Math.min(1440, Math.max(0, Math.round(durationMin))) : null;
   ctx.engine.upsert('workout_sessions', id, { finished_at: nowIso(), duration_min: mins });
   awardXp(ctx, { event_key: xpKey.workout(id), kind: 'workout', xp: XP_VALUES.workout, local_date: s.local_date });
+  const tick = syncWorkoutHabit(ctx, [s.local_date]);
   refreshAchievements(ctx);
-  return true;
+  return { habit: tick?.habit.name ?? null, created: tick?.created ?? false };
 }
 
-export const reopenWorkout = (ctx: Ctx, id: string) => ctx.engine.upsert('workout_sessions', id, { finished_at: null });
-export const deleteWorkout = (ctx: Ctx, id: string) => ctx.engine.remove('workout_sessions', id);
+export function reopenWorkout(ctx: Ctx, id: string): void {
+  const s = ctx.engine.get('workout_sessions', id);
+  ctx.engine.upsert('workout_sessions', id, { finished_at: null });
+  if (s) syncWorkoutHabit(ctx, [s.local_date]);
+}
+
+export function deleteWorkout(ctx: Ctx, id: string): void {
+  const s = ctx.engine.get('workout_sessions', id);
+  ctx.engine.remove('workout_sessions', id);
+  if (s) syncWorkoutHabit(ctx, [s.local_date]);
+}
+
+/** Change the day a workout is logged for (never into the future). A finished workout moves its habit tick too. */
+export function moveWorkout(ctx: Ctx, id: string, date: LocalDate): void {
+  const s = ctx.engine.get('workout_sessions', id);
+  if (!s || s.deleted_at || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > ctx.today || date === s.local_date) return;
+  ctx.engine.upsert('workout_sessions', id, { local_date: date });
+  if (s.finished_at) syncWorkoutHabit(ctx, [s.local_date, date]);
+}
+
+// ---------------------------------------------------------------------------
+// Workout plan (goal, days, level) and the habit that workouts tick off.
+// Both live in the profile's `onboarding` JSON so they sync without a database change.
+// ---------------------------------------------------------------------------
+const WORKOUT_NOTE = 'Logged from a workout';
+const WORKOUT_HABIT_NAME = /work\s?out|gym|exercise|training|lift/i;
+
+export const workoutPrefs = (ctx: Pick<Ctx, 'engine' | 'userId'>) => parsePlan(ctx.engine.get('profiles', ctx.userId)?.onboarding?.workout);
+
+export function setWorkoutPrefs(ctx: Ctx, patch: NonNullable<OnboardingState['workout']>): void {
+  const p = ctx.engine.get('profiles', ctx.userId);
+  if (!p) return;
+  ctx.engine.upsert('profiles', ctx.userId, { onboarding: { ...p.onboarding, workout: { ...p.onboarding.workout, ...patch } } });
+}
+
+const liveHabit = (ctx: Ctx, id: string) => { const h = ctx.engine.get('habits', id); return h && !h.deleted_at && !h.archived_at ? h : null; };
+
+/** The habit that workouts tick: the one you chose, else a habit that looks like "workout", else (if `create`) a new one. */
+function workoutHabit(ctx: Ctx, create: boolean, date: LocalDate): Habit | null {
+  const { habitId, habitOff, plan } = workoutPrefs(ctx);
+  if (habitOff) return null;
+  const linked = habitId ? liveHabit(ctx, habitId) : null;
+  if (linked) return linked;
+  let h = ctx.engine.rows('habits').find(x => !x.archived_at && WORKOUT_HABIT_NAME.test(x.name)) ?? null;
+  if (!h && create) h = createHabit(ctx, { name: 'Workout', category: 'fitness', icon: 'dumbbell', frequency_type: 'weekly_target', weekly_target: plan.days });
+  if (!h) return null;
+  if (date < h.start_date) ctx.engine.upsert('habits', h.id, { start_date: date });   // a back-dated workout must not fall before the habit starts
+  setWorkoutPrefs(ctx, { habit_id: h.id });
+  return h;
+}
+
+const hasFinishedWorkout = (ctx: Ctx, date: LocalDate) =>
+  ctx.engine.rows('workout_sessions').some(s => s.finished_at && s.local_date === date && sessionTotals(toSessionData(s)).sets > 0);
+
+/**
+ * Make the linked habit match the finished workouts on these dates: done when there is one, and
+ * cleared again only if that tick came from a workout (a tick you made by hand is never touched).
+ */
+export function syncWorkoutHabit(ctx: Ctx, dates: LocalDate[]): { habit: Habit; created: boolean } | null {
+  let out: { habit: Habit; created: boolean } | null = null;
+  for (const date of new Set(dates)) {
+    if (hasFinishedWorkout(ctx, date)) {
+      const before = ctx.engine.rows('habits').length;
+      const h = workoutHabit(ctx, true, date);
+      if (!h) continue;
+      const cur = ctx.engine.get('habit_completions', completionId(ctx, h.id, date));
+      if (!cur || cur.deleted_at || cur.status !== 'done') setCompletion(ctx, h, date, { status: 'done', value: h.target_value, note: WORKOUT_NOTE });
+      out = { habit: h, created: ctx.engine.rows('habits').length > before };
+    } else {
+      const h = workoutHabit(ctx, false, date);
+      const cur = h && ctx.engine.get('habit_completions', completionId(ctx, h.id, date));
+      if (h && cur && !cur.deleted_at && cur.note === WORKOUT_NOTE) clearCompletion(ctx, h.id, date);
+    }
+  }
+  return out;
+}
 
 export function toSessionData(s: WorkoutSession) {
   return { id: s.id, local_date: s.local_date, title: s.title, day_key: s.day_key, exercises: parseLog(s.log), finished: !!s.finished_at };

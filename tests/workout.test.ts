@@ -13,6 +13,7 @@ import {
   analyze, estimate1RM, exerciseTrends, lastTrained, parseLog, parseRoutineDays, recovery, setsPerMuscle, suggestNext, suggestProgression,
   type LoggedExercise, type SessionData,
 } from '@/lib/workout/analysis';
+import { GOALS, DEFAULT_PLAN, parsePlan, recommend, repRange, startSets, volumeScale } from '@/lib/workout/goals';
 import { EXERCISES, EXERCISE_BY_ID, MUSCLES, TEMPLATES, dayMuscles, fitsPlace, amount } from '@/lib/workout/catalog';
 
 const TODAY = '2026-11-22';
@@ -259,15 +260,15 @@ beforeEach(async () => { server = new FakeServer(); dev = await makeDevice(serve
 describe('workout actions', () => {
   it('logs a workout, finishes it once, and awards XP only once', async () => {
     const s = A.startWorkout(ctx(), { title: 'Push', exercises: [{ ex: 'bench-press', sets: [] }] });
-    expect(A.finishWorkout(ctx(), s.id)).toBe(false);          // nothing logged yet
+    expect(A.finishWorkout(ctx(), s.id)).toBeNull();          // nothing logged yet
     expect(xp()).toBe(0);
     A.saveWorkoutLog(ctx(), s.id, [{ ex: 'bench-press', sets: sets(3, 8, 60) }]);
-    expect(A.finishWorkout(ctx(), s.id, 52.4)).toBe(true);
+    expect(A.finishWorkout(ctx(), s.id, 52.4)).not.toBeNull();
     expect(dev.engine.get('workout_sessions', s.id)).toMatchObject({ duration_min: 52, local_date: TODAY });
-    expect(xp()).toBe(XP_VALUES.workout);
+    expect(xp()).toBe(XP_VALUES.workout + XP_VALUES.habit);   // the workout, plus the habit it ticks off
     A.reopenWorkout(ctx(), s.id);
     A.finishWorkout(ctx(), s.id);
-    expect(xp()).toBe(XP_VALUES.workout);
+    expect(xp()).toBe(XP_VALUES.workout + XP_VALUES.habit);   // the workout, plus the habit it ticks off
     const keys = dev.engine.rows('achievements').map(a => a.key);
     expect(keys).toContain('first_workout');
     await dev.engine.sync();
@@ -312,6 +313,156 @@ describe('workout actions', () => {
     await dev.engine.sync();
     await other.engine.sync();
     expect(parseLog(other.engine.get('workout_sessions', s.id)!.log)[0]!.sets).toHaveLength(3);
+  });
+});
+
+const PROFILE = { display_name: 'T', tz_mode: 'auto', timezone: 'UTC', week_start: 1, theme: 'system', date_format: 'auto', time_format: 'auto', gamification_enabled: true, weekly_goal_days: 5, reminders: {}, prompts: {}, onboarding: {}, deleted_at: null };
+const done = (date: string, id = 'bench-press') => {
+  const s = A.startWorkout(ctx(), { title: 'W', date, exercises: [{ ex: id, sets: [] }] });
+  A.saveWorkoutLog(ctx(), s.id, [{ ex: id, sets: sets(3, 8, 60) }]);
+  A.finishWorkout(ctx(), s.id);
+  return s;
+};
+const tick = (habitId: string, date: string) => { const c = dev.engine.get('habit_completions', A.completionId(ctx(), habitId, date)); return c && !c.deleted_at ? c : null; };
+const habits = () => dev.engine.rows('habits').filter(h => !h.archived_at);
+
+describe('goals make the plan specific', () => {
+  it('reads a saved plan defensively', () => {
+    expect(parsePlan(undefined)).toMatchObject({ plan: DEFAULT_PLAN, configured: false, habitId: null, habitOff: false });
+    expect(parsePlan({ goal: 'nope', days: 99, level: 5 }).configured).toBe(false);
+    expect(parsePlan({ goal: 'strength', days: 4, level: 'advanced', habit_id: 'off' })).toMatchObject({ plan: { goal: 'strength', days: 4, level: 'advanced' }, configured: true, habitOff: true, habitId: null });
+  });
+  it('changes rep ranges by goal for weighted lifts only', () => {
+    const bench = EXERCISE_BY_ID.get('bench-press')!, curl = EXERCISE_BY_ID.get('db-curl')!, pushup = EXERCISE_BY_ID.get('push-up')!, plank = EXERCISE_BY_ID.get('plank')!, dead = EXERCISE_BY_ID.get('deadlift')!;
+    expect(repRange(bench, 'strength')).toEqual([3, 6]);
+    expect(repRange(bench, 'muscle')).toEqual([5, 8]);
+    expect(repRange(curl, 'fitness')).toEqual([12, 20]);
+    expect(repRange(bench, 'fat_loss')).toEqual([8, 12]);
+    expect(repRange(pushup, 'strength')).toEqual(pushup.reps);
+    expect(repRange(plank, 'fitness')).toEqual(plank.reps);
+    expect(repRange(dead, 'fitness')).toEqual(dead.reps);
+  });
+  it('the goal changes what the suggestion asks for', () => {
+    const hist = [sess('2026-11-18', [ex('bench-press', sets(3, 6, 60))])];
+    expect(suggestProgression('bench-press', hist, TODAY, 12, { goal: 'strength', level: 'intermediate' })).toMatchObject({ tag: 'add_weight', reps: 3 });
+    expect(suggestProgression('bench-press', [], TODAY, 12, { goal: 'strength', level: 'intermediate' })).toMatchObject({ sets: 4 });
+    expect(suggestProgression('bench-press', [], TODAY, 12, { goal: 'strength', level: 'beginner' })).toMatchObject({ sets: 3 });
+    expect(startSets({ goal: 'muscle', level: 'advanced' })).toBe(3);
+  });
+  it('scales the weekly volume targets by goal and experience', () => {
+    expect(volumeScale({ goal: 'muscle', level: 'intermediate' })).toBe(1);
+    const s = [sess('2026-11-20', [ex('bench-press', sets(8, 8, 60))])];
+    const generic = analyze(s, TODAY).muscles.find(m => m.id === 'chest')!;
+    const beginner = analyze(s, TODAY, volumeScale({ goal: 'muscle', level: 'beginner' })).muscles.find(m => m.id === 'chest')!;
+    expect(generic.target).toEqual([10, 20]);
+    expect(beginner.target[1]).toBeLessThan(generic.target[1]);
+    expect(beginner.status).toBe('good');   // 8 sets is fine for a beginner but low on the generic range
+    expect(generic.status).toBe('low');
+  });
+  it('recommends a routine for the place, days and goal', () => {
+    const r = (goal: 'muscle' | 'strength' | 'fat_loss' | 'fitness', days: number, level: 'beginner' | 'intermediate' | 'advanced', place: 'gym' | 'home') => recommend({ goal, days, level }, place);
+    expect(r('muscle', 4, 'intermediate', 'gym').template.id).toBe('upper-lower');
+    expect(r('muscle', 6, 'advanced', 'gym').template.id).toBe('ppl');
+    expect(r('strength', 3, 'intermediate', 'gym').template.id).toBe('full-body');
+    expect(r('muscle', 3, 'intermediate', 'gym').template.id).toBe('ppl');
+    expect(r('muscle', 3, 'beginner', 'home').template.id).toBe('home-dumbbell');
+    expect(r('muscle', 5, 'intermediate', 'home').template.id).toBe('home-bodyweight');
+    for (const g of ['muscle', 'strength', 'fat_loss', 'fitness'] as const) for (const lv of ['beginner', 'advanced'] as const) for (const d of [2, 3, 4, 5, 6]) for (const pl of ['gym', 'home'] as const) {
+      const rec = r(g, d, lv, pl);
+      expect(A.validateRoutine({ name: rec.name, days: rec.days })).toBeNull();
+      for (const day of rec.days) for (const id of day.exercises) expect(EXERCISE_BY_ID.has(id) && (pl === 'gym' || fitsPlace(EXERCISE_BY_ID.get(id)!, 'home')), `${g}/${d}/${lv}/${pl}/${id}`).toBe(true);
+    }
+  });
+  it('fat-loss and fitness end each day with skipping; beginners get at most 5 lifts', () => {
+    const fat = recommend({ goal: 'fat_loss', days: 4, level: 'intermediate' }, 'gym');
+    expect(fat.days.every(d => d.exercises.at(-1) === 'skipping')).toBe(true);
+    expect(recommend({ goal: 'muscle', days: 4, level: 'intermediate' }, 'gym').days.some(d => d.exercises.includes('skipping'))).toBe(false);
+    const beg = recommend({ goal: 'muscle', days: 5, level: 'beginner' }, 'gym');
+    expect(beg.days.every(d => d.exercises.length <= 5)).toBe(true);
+    expect(GOALS.strength.rest).toMatch(/minutes/);
+  });
+});
+
+describe('finishing a workout ticks the habit', () => {
+  beforeEach(() => { dev.engine.upsert('profiles', USER, {}, PROFILE); });
+
+  it('creates a Workout habit on the first finished workout and ticks that day', () => {
+    expect(habits()).toHaveLength(0);
+    const s = A.startWorkout(ctx(), { title: 'Push', exercises: [{ ex: 'bench-press', sets: [] }] });
+    A.saveWorkoutLog(ctx(), s.id, [{ ex: 'bench-press', sets: sets(3, 8, 60) }]);
+    expect(A.finishWorkout(ctx(), s.id)).toMatchObject({ habit: 'Workout', created: true });
+    const h = habits()[0]!;
+    expect(h).toMatchObject({ name: 'Workout', category: 'fitness', icon: 'dumbbell', frequency_type: 'weekly_target' });
+    expect(tick(h.id, TODAY)).toMatchObject({ status: 'done', note: 'Logged from a workout' });
+    expect(A.workoutPrefs(ctx()).habitId).toBe(h.id);
+    done(TODAY, 'back-squat');
+    expect(habits()).toHaveLength(1);
+  });
+  it('uses an existing habit that looks like a workout instead of making a new one', () => {
+    const gym = A.createHabit(ctx(), { name: 'Gym session', category: 'fitness', icon: 'dumbbell', frequency_type: 'daily' });
+    A.createHabit(ctx(), { name: 'Read', category: 'learning', icon: 'sparkles', frequency_type: 'daily' });
+    done('2026-11-21');
+    expect(habits().map(h => h.name).sort()).toEqual(['Gym session', 'Read']);
+    expect(tick(gym.id, '2026-11-21')).not.toBeNull();
+  });
+  it('a back-dated workout ticks that day, not today, and never falls before the habit start date', () => {
+    done('2026-11-10');
+    const h = habits()[0]!;
+    expect(tick(h.id, '2026-11-10')).not.toBeNull();
+    expect(tick(h.id, TODAY)).toBeNull();
+    expect(h.start_date <= '2026-11-10').toBe(true);
+  });
+  it('removes the tick when the workout is deleted or reopened, unless another workout that day remains', () => {
+    const a = done(TODAY), b = done(TODAY, 'back-squat');
+    const h = habits()[0]!;
+    A.deleteWorkout(ctx(), a.id);
+    expect(tick(h.id, TODAY)).not.toBeNull();
+    A.reopenWorkout(ctx(), b.id);
+    expect(tick(h.id, TODAY)).toBeNull();
+    A.finishWorkout(ctx(), b.id);
+    expect(tick(h.id, TODAY)).not.toBeNull();
+    A.deleteWorkout(ctx(), b.id);
+    expect(tick(h.id, TODAY)).toBeNull();
+  });
+  it('never removes a tick you made yourself', () => {
+    const h = A.createHabit(ctx(), { name: 'Workout', category: 'fitness', icon: 'dumbbell', frequency_type: 'daily' });
+    A.setCompletion(ctx(), h, TODAY, { status: 'done' });
+    const s = done(TODAY);
+    expect(tick(h.id, TODAY)!.note).toBeNull();
+    A.deleteWorkout(ctx(), s.id);
+    expect(tick(h.id, TODAY)).not.toBeNull();
+  });
+  it('turns a skipped day into done when you worked out', () => {
+    const h = A.createHabit(ctx(), { name: 'Workout', category: 'fitness', icon: 'dumbbell', frequency_type: 'daily' });
+    A.skipHabit(ctx(), h, TODAY);
+    done(TODAY);
+    expect(tick(h.id, TODAY)!.status).toBe('done');
+  });
+  it('moving a finished workout to another day moves the tick', () => {
+    const s = done(TODAY);
+    const h = habits()[0]!;
+    A.moveWorkout(ctx(), s.id, '2026-11-18');
+    expect(dev.engine.get('workout_sessions', s.id)!.local_date).toBe('2026-11-18');
+    expect(tick(h.id, TODAY)).toBeNull();
+    expect(tick(h.id, '2026-11-18')).not.toBeNull();
+    A.moveWorkout(ctx(), s.id, '2026-12-25');                 // the future is refused
+    A.moveWorkout(ctx(), s.id, 'not a date');
+    expect(dev.engine.get('workout_sessions', s.id)!.local_date).toBe('2026-11-18');
+  });
+  it('can be turned off, or pointed at a habit you choose; archived habits are ignored', () => {
+    A.setWorkoutPrefs(ctx(), { habit_id: 'off' });
+    done(TODAY);
+    expect(habits()).toHaveLength(0);
+    const mine = A.createHabit(ctx(), { name: 'Move', category: 'fitness', icon: 'dumbbell', frequency_type: 'daily' });
+    A.setWorkoutPrefs(ctx(), { habit_id: mine.id });
+    done('2026-11-21');
+    expect(tick(mine.id, '2026-11-21')).not.toBeNull();
+    A.archiveHabit(ctx(), mine.id);
+    done('2026-11-20');
+    expect(habits().map(h => h.name)).toEqual(['Workout']);
+  });
+  it('a workout cannot be started in the future', () => {
+    expect(A.startWorkout(ctx(), { title: 'x', date: '2027-01-01' }).local_date).toBe(TODAY);
   });
 });
 

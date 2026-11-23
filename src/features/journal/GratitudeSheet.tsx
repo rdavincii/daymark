@@ -9,8 +9,8 @@ import { toast } from '@/lib/toast';
 import { gratitudePrompt } from './prompts';
 
 /** Record or edit a day's gratitude. Every field is optional; one line is enough. */
-export function GratitudeSheet({ open, onClose, date }: { open: boolean; onClose: () => void; date: LocalDate }) {
-  const { ctx, dateFormat } = useSettings();
+export function GratitudeSheet({ open, onClose, date, onDateChange }: { open: boolean; onClose: () => void; date: LocalDate; onDateChange?: (d: LocalDate) => void }) {
+  const { ctx, dateFormat, today } = useSettings();
   const existing = ctx.engine.get('gratitude_entries', gratitudeId(ctx, date));
   const live = existing && !existing.deleted_at ? existing : null;
 
@@ -36,6 +36,14 @@ export function GratitudeSheet({ open, onClose, date }: { open: boolean; onClose
         <Button className="flex-1" onClick={save}>Save</Button>
       </div>}>
       <form className="space-y-4" onSubmit={e => { e.preventDefault(); save(); }}>
+        {onDateChange && (
+          <TextInput label="Date" type="date" value={date} max={today}
+            onChange={e => {
+              if (!e.target.value) return;
+              if (Object.values(v).some(x => x.trim())) saveGratitude(ctx, date, v);   // keep what you typed before switching day
+              onDateChange(e.target.value);
+            }} />
+        )}
         <p className="text-sm text-muted">Fill in as much or as little as you like. One line is plenty.</p>
         <fieldset className="space-y-3">
           <legend className="sr-only">Three things I’m grateful for</legend>

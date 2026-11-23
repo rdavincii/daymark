@@ -7,10 +7,11 @@ import { Card } from '@/ui/Card';
 import { useConfirm } from '@/ui/Confirm';
 import { useRows } from '@/data/DataProvider';
 import { useSettings } from '@/data/settings';
-import { deleteWorkout, finishWorkout, reopenWorkout, saveWorkoutLog, toSessionData } from '@/data/actions';
+import { deleteWorkout, finishWorkout, moveWorkout, reopenWorkout, saveWorkoutLog, toSessionData } from '@/data/actions';
 import { addDays } from '@/lib/dates';
 import { toast } from '@/lib/toast';
 import { amount, muscleLabel, type Place } from '@/lib/workout/catalog';
+import { GOALS, parsePlan } from '@/lib/workout/goals';
 import { parseLog, resolve, setsPerMuscle, suggestProgression, type LoggedExercise, type WorkoutSet } from '@/lib/workout/analysis';
 import { ExercisePicker } from './ExercisePicker';
 
@@ -37,7 +38,8 @@ function NumInput({ value, onCommit, label, max, decimal }: { value: number; onC
 }
 
 export function SessionSheet({ id, place, onClose }: { id: string | null; place: Place; onClose: () => void }) {
-  const { ctx, today } = useSettings();
+  const { ctx, today, profile } = useSettings();
+  const { plan } = parsePlan(profile.onboarding.workout);
   const rows = useRows('workout_sessions');
   const confirm = useConfirm();
   const [picking, setPicking] = useState(false);
@@ -53,12 +55,14 @@ export function SessionSheet({ id, place, onClose }: { id: string | null; place:
 
   const save = (next: LoggedExercise[]) => saveWorkoutLog(ctx, row.id, next);
   const setSets = (ei: number, sets: WorkoutSet[]) => save(exercises.map((e, i) => (i === ei ? { ...e, sets } : e)));
-  const suggestion = (e: LoggedExercise) => suggestProgression(e.ex, others, today, week[resolve(e)?.primary ?? 'chest']);
+  const suggestion = (e: LoggedExercise) => suggestProgression(e.ex, others, today, week[resolve(e)?.primary ?? 'chest'], plan);
 
   function finish() {
     const mins = (Date.now() - Date.parse(row!.created_at)) / 60000;
-    if (finishWorkout(ctx, row!.id, mins > 0 && mins <= 240 ? mins : null)) { toast('Workout finished', { kind: 'success' }); onClose(); }
-    else toast('Log at least one set first.', { kind: 'info' });
+    const res = finishWorkout(ctx, row!.id, mins > 0 && mins <= 240 ? mins : null);
+    if (!res) { toast('Log at least one set first.', { kind: 'info' }); return; }
+    toast(!res.habit ? 'Workout finished' : res.created ? `Workout finished. Added a “${res.habit}” habit and ticked it.` : `Workout finished. “${res.habit}” ticked in Habits.`, { kind: 'success' });
+    onClose();
   }
 
   async function remove() {
@@ -75,6 +79,8 @@ export function SessionSheet({ id, place, onClose }: { id: string | null; place:
             : <Button className="flex-1" onClick={finish}>Finish workout</Button>}
         </div>}>
         <div className="space-y-4">
+          <TextInput label="Date" type="date" value={row.local_date} max={today} onChange={e => e.target.value && moveWorkout(ctx, row.id, e.target.value)}
+            hint={row.local_date === today ? undefined : 'Back-dated. It counts on this day.'} />
           <TextInput label="Name" defaultValue={row.title} key={row.id} maxLength={80}
             onBlur={e => { if (e.target.value.trim() !== row.title) saveWorkoutLog(ctx, row.id, exercises, { title: e.target.value }); }} />
 
@@ -96,6 +102,7 @@ export function SessionSheet({ id, place, onClose }: { id: string | null; place:
                 <div className="rounded-md bg-accent-soft text-accent px-3 py-2 text-sm">
                   <p className="font-semibold">{sug.headline}</p>
                   {sug.tag !== 'start' && <p className="text-xs mt-0.5">Target: {sug.sets} × {amount(sug.reps, sug.unit)}{sug.kg > 0 ? ` at ${sug.kg} kg` : ''}</p>}
+                  <p className="text-xs mt-0.5">Rest {GOALS[plan.goal].rest} between sets.</p>
                   <ul className="text-xs mt-1 space-y-0.5 text-ink/80">{sug.reasons.map((t, i) => <li key={i}>{t}</li>)}</ul>
                 </div>
 

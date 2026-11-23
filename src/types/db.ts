@@ -52,6 +52,12 @@ export interface PromptSettings {
 export interface OnboardingState {
   demo_dismissed?: boolean;
   tips_dismissed?: boolean;
+  /**
+   * Workout goal, training days, experience and the habit that workouts tick off. It lives in this
+   * JSON column so it syncs across devices without a database change. Read it with parsePlan().
+   * habit_id is a habit id, or 'off' to turn the automatic tick off.
+   */
+  workout?: { goal?: string; days?: number; level?: string; habit_id?: string };
 }
 
 export interface Habit extends OwnedRow {
