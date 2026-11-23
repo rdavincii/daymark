@@ -24,6 +24,7 @@ import { useCheckins, useGratitude } from '@/features/journal/journalData';
 import { gratitudePrompt } from '@/features/journal/prompts';
 import { quoteFor } from '@/lib/quotes';
 import { TodayWorkout } from './TodayWorkout';
+import { TodayWater } from './TodayWater';
 
 export default function TodayPage() {
   const { ctx, profile, today, minutesNow, weekStart, dateFormat, weeklyGoalDays, gamification, update } = useSettings();
@@ -121,6 +122,8 @@ export default function TodayPage() {
       )}
 
       <TodayWorkout />
+
+      {hasAnything && <TodayWater data={data} />}
 
       {hasAnything && (
         <Card className="p-4 flex items-center gap-5">
