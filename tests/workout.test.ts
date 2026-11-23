@@ -515,3 +515,16 @@ describe('IndexedDB upgrade for people who already use Daymark', () => {
     st.close();
   });
 });
+
+describe('a hand-made workout tick', () => {
+  beforeEach(() => { dev.engine.upsert('profiles', USER, {}, PROFILE); });
+  it('counts as done until it is unticked, then the plan comes back', () => {
+    const h = A.createHabit(ctx(), { name: 'Workout', category: 'fitness', icon: 'dumbbell', frequency_type: 'daily' });
+    expect(A.workoutHabitDone(ctx(), TODAY)).toBe(false);
+    A.setCompletion(ctx(), h, TODAY, { status: 'done', value: h.target_value, note: null });
+    expect(A.workoutHabitDone(ctx(), TODAY)).toBe(true);
+    A.clearCompletion(ctx(), h.id, TODAY);
+    expect(A.workoutHabitDone(ctx(), TODAY)).toBe(false);
+    expect(habits()).toHaveLength(1);   // reading never creates or relinks a habit
+  });
+});

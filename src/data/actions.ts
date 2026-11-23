@@ -455,6 +455,15 @@ function workoutHabit(ctx: Ctx, create: boolean, date: LocalDate): Habit | null 
   return h;
 }
 
+/** Read-only: is the workout habit ticked done on this date? (Unlike workoutHabit it never creates or links anything.) */
+export function workoutHabitDone(ctx: Ctx, date: LocalDate): boolean {
+  const { habitId, habitOff } = workoutPrefs(ctx);
+  if (habitOff) return false;
+  const h = (habitId && liveHabit(ctx, habitId)) || ctx.engine.rows('habits').find(x => !x.archived_at && WORKOUT_HABIT_NAME.test(x.name));
+  const c = h && ctx.engine.get('habit_completions', completionId(ctx, h.id, date));
+  return !!c && !c.deleted_at && c.status === 'done';
+}
+
 const hasFinishedWorkout = (ctx: Ctx, date: LocalDate) =>
   ctx.engine.rows('workout_sessions').some(s => s.finished_at && s.local_date === date && sessionTotals(toSessionData(s)).sets > 0);
 
