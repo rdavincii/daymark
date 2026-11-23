@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Dumbbell, Play } from 'lucide-react';
 import { Button } from '@/ui/Button';
 import { Card, EmptyState, Section } from '@/ui/Card';
@@ -152,6 +153,12 @@ export default function WorkoutPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const data = useWorkoutData();
   const [place, setPlace] = usePlace();
+  // Today's workout card links here with ?open=<session id>
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const id = params.get('open');
+    if (id) { setOpenId(id); setParams({}, { replace: true }); }
+  }, [params, setParams]);
 
   return (
     <div className="space-y-5">
