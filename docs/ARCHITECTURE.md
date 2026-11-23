@@ -66,7 +66,7 @@ IndexedDB moved to version 2 to add the two stores; the upgrade only creates mis
 
 ### Today card and Apple Watch
 - Once a routine is active, Today shows `TodayWorkout`: the suggested day with its exercises, Start (opens `/workout?open=<session id>`), Continue if one is in progress, or done/rest states.
-- Watch reminders: `src/lib/workout/schedule.ts` builds a weekly-recurring `.ics` (floating time, one alert) from `profiles.onboarding.workout.{weekdays,time,remind}`. iPhone Calendar mirrors it to Apple Watch. A PWA cannot be a watchOS app, start the Watch Workout app or read HealthKit; real push would need a push server. Re-importing adds a duplicate event (fixed UID, but Calendar does not replace on import).
+- Apple Watch: `WatchCard` (Plan tab) copies a routine day as plain text and walks through building a Custom workout in the Watch Workout app. Watch custom workouts are time/distance/open intervals only (no exercise names or reps), so the card suggests one Work interval per set plus a Recovery interval for rest. A PWA cannot be a watchOS app, start the Watch app or read HealthKit; no calendar/.ics export (the user declined it).
 
 ## Not implemented
 Calendar integration; background/push notifications; any paid AI (the quick-add task parser is rule-based and runs on your device).
