@@ -15,6 +15,7 @@ import {
 } from '@/lib/workout/analysis';
 import { GOALS, DEFAULT_PLAN, parsePlan, recommend, repRange, startSets, volumeScale } from '@/lib/workout/goals';
 import { EXERCISES, EXERCISE_BY_ID, MUSCLES, TEMPLATES, dayMuscles, fitsPlace, amount } from '@/lib/workout/catalog';
+import { isRestDay, nextTraining, parseWeekdays, suggestedWeekdays, weekPlan } from '@/lib/workout/week';
 
 const TODAY = '2026-11-22';
 let n = 0;
@@ -526,5 +527,40 @@ describe('a hand-made workout tick', () => {
     A.clearCompletion(ctx(), h.id, TODAY);
     expect(A.workoutHabitDone(ctx(), TODAY)).toBe(false);
     expect(habits()).toHaveLength(1);   // reading never creates or relinks a habit
+  });
+});
+
+describe('weekly plan with chosen training and rest days', () => {
+  const day = (key: string, name: string) => ({ key, name, exercises: ['bench-press'] });
+  const PPL = [day('a', 'Push'), day('b', 'Pull'), day('c', 'Legs')];
+  const sd = (id: string, date: string, key: string, finished = true) => ({ id, local_date: date, title: PPL.find(d => d.key === key)!.name, day_key: key, exercises: [], finished });
+
+  it('reads saved days defensively and suggests spread-out days until chosen', () => {
+    expect(parseWeekdays(undefined, 3)).toEqual({ weekdays: [1, 3, 5], saved: false });
+    expect(parseWeekdays({ weekdays: [5, 1, 1, 9, 'x'] }, 3)).toEqual({ weekdays: [1, 5], saved: true });
+    expect(suggestedWeekdays(4)).toEqual([1, 2, 4, 5]);
+  });
+
+  it('lays routine days onto the training days in order, continuing the rotation', () => {
+    // 2026-11-23 is a Monday. Monday Push done; Wed and Fri are still ahead.
+    const week = weekPlan([sd('1', '2026-11-23', 'a')], PPL, [1, 3, 5], '2026-11-24');
+    expect(week.map(d => d.kind)).toEqual(['train', 'rest', 'train', 'rest', 'train', 'rest', 'rest']);
+    expect(week[0]).toMatchObject({ done: true, label: 'Push' });
+    expect(week[2]).toMatchObject({ label: 'Pull', done: false });
+    expect(week[4]).toMatchObject({ label: 'Legs' });
+  });
+
+  it('flags a missed training day and keeps the rotation on the next one', () => {
+    const week = weekPlan([], PPL, [1, 3, 5], '2026-11-26');   // Thursday, nothing logged
+    expect(week[0]).toMatchObject({ missed: true });
+    expect(week[2]).toMatchObject({ missed: true });
+    expect(week[4]).toMatchObject({ label: 'Push', missed: false });   // Friday starts the rotation
+  });
+
+  it('knows rest days and the next session', () => {
+    expect(isRestDay([1, 3, 5], true, '2026-11-24')).toBe(true);    // Tuesday
+    expect(isRestDay([1, 3, 5], true, '2026-11-25')).toBe(false);   // Wednesday
+    expect(isRestDay([1, 3, 5], false, '2026-11-24')).toBe(false);  // days not chosen yet
+    expect(nextTraining([sd('1', '2026-11-23', 'a')], PPL, [1, 3, 5], '2026-11-24')).toEqual({ date: '2026-11-25', label: 'Pull' });
   });
 });
