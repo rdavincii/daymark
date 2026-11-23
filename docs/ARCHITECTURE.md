@@ -64,6 +64,10 @@ All the rules are pure functions in `src/lib/workout/` (`catalog.ts` = muscles, 
 
 IndexedDB moved to version 2 to add the two stores; the upgrade only creates missing stores, so existing data is untouched (tested).
 
+### Today card and Apple Watch
+- Once a routine is active, Today shows `TodayWorkout`: the suggested day with its exercises, Start (opens `/workout?open=<session id>`), Continue if one is in progress, or done/rest states.
+- Watch reminders: `src/lib/workout/schedule.ts` builds a weekly-recurring `.ics` (floating time, one alert) from `profiles.onboarding.workout.{weekdays,time,remind}`. iPhone Calendar mirrors it to Apple Watch. A PWA cannot be a watchOS app, start the Watch Workout app or read HealthKit; real push would need a push server. Re-importing adds a duplicate event (fixed UID, but Calendar does not replace on import).
+
 ## Not implemented
 Calendar integration; background/push notifications; any paid AI (the quick-add task parser is rule-based and runs on your device).
 

@@ -23,6 +23,7 @@ import { GratitudeSheet } from '@/features/journal/GratitudeSheet';
 import { useCheckins, useGratitude } from '@/features/journal/journalData';
 import { gratitudePrompt } from '@/features/journal/prompts';
 import { quoteFor } from '@/lib/quotes';
+import { TodayWorkout } from './TodayWorkout';
 
 export default function TodayPage() {
   const { ctx, profile, today, minutesNow, weekStart, dateFormat, weeklyGoalDays, gamification, update } = useSettings();
@@ -118,6 +119,8 @@ export default function TodayPage() {
       {missedYesterday && (
         <p role="status" className="text-sm bg-accent-soft text-ink rounded-lg px-4 py-3">Yesterday got away from you. That happens to everyone. Today is a fresh page; pick one small thing to start.</p>
       )}
+
+      <TodayWorkout />
 
       {hasAnything && (
         <Card className="p-4 flex items-center gap-5">
