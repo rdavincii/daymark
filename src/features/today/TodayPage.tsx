@@ -24,6 +24,7 @@ import { useCheckins, useGratitude } from '@/features/journal/journalData';
 import { gratitudePrompt } from '@/features/journal/prompts';
 import { quoteFor } from '@/lib/quotes';
 import { TodayWorkout } from './TodayWorkout';
+import { TodayGame } from './TodayGame';
 import { Garden } from '@/features/habits/Garden';
 import { TodayWater } from './TodayWater';
 
@@ -121,6 +122,8 @@ export default function TodayPage() {
       {missedYesterday && (
         <p role="status" className="text-sm bg-accent-soft text-ink rounded-lg px-4 py-3">Yesterday got away from you. That happens to everyone. Today is a fresh page; pick one small thing to start.</p>
       )}
+
+      {hasAnything && <TodayGame data={data} due={due} done={done} streak={streak.current} reflected={!!(ck?.morning_completed_at || ck?.evening_completed_at || todaysGratitude)} />}
 
       <TodayWorkout />
 

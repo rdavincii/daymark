@@ -6,7 +6,7 @@ import { useSettings } from '@/data/settings';
 import { toast } from '@/lib/toast';
 import type { HabitData } from '@/features/habits/habitData';
 
-const WATER = /water|hydrat/i;
+export const WATER = /water|hydrat/i;
 /** A glass in the habit's own unit; other units are left to the normal habit row. */
 const STEP: Record<string, number> = { L: 0.25, ml: 250 };
 const round = (n: number) => Math.round(n * 100) / 100;
