@@ -52,6 +52,7 @@ export function awardXp(ctx: Ctx, award: XpAward): boolean {
   const before = levelForXp(xpBefore);
   const after = levelForXp(xpBefore + ok.xp);
   if (after > before) toast(`Level ${after}`, { kind: 'reward', detail: `You’re now a ${levelTitle(after)}.` });
+  else toast(`+${ok.xp} XP`, { kind: 'reward', ms: 1600 });
   return true;
 }
 
