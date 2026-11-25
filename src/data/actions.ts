@@ -5,6 +5,7 @@
  */
 import type { SyncEngine } from './engine';
 import { uuid, stableId } from '@/lib/uuid';
+import { IRRITATED_NOTE, parseSkincare } from '@/lib/skincare';
 import {
   addDays, addMonths, endOfWeek, startOfWeek, weekdayOf, type LocalDate, type Weekday,
 } from '@/lib/dates';
@@ -555,4 +556,37 @@ export function refreshAchievements(ctx: Ctx): void {
     const def = ACHIEVEMENTS.find(a => a.key === key);
     if (def) toast(def.title, { kind: 'reward', detail: def.description });
   }
+}
+
+
+// ===========================================================================
+// Skincare: settings live in the profile JSON; each routine ticks its own habit (morning / night)
+// ===========================================================================
+export const skincarePrefs = (ctx: Pick<Ctx, 'engine' | 'userId'>) => {
+  const raw = ctx.engine.get('profiles', ctx.userId)?.onboarding?.skincare;
+  return { ...parseSkincare(raw), amHabit: raw?.am_habit ?? null, pmHabit: raw?.pm_habit ?? null };
+};
+
+export function setSkincare(ctx: Ctx, patch: NonNullable<OnboardingState['skincare']>): void {
+  const p = ctx.engine.get('profiles', ctx.userId);
+  if (!p) return;
+  ctx.engine.upsert('profiles', ctx.userId, { onboarding: { ...p.onboarding, skincare: { ...p.onboarding.skincare, ...patch } } });
+}
+
+/** The morning and night habits, created on first use and remembered by id. */
+export function ensureSkincareHabits(ctx: Ctx): { am: Habit; pm: Habit } {
+  const prefs = skincarePrefs(ctx);
+  const make = (id: string | null, name: string, icon: string) => (id && liveHabit(ctx, id)) || createHabit(ctx, { name, category: 'health', icon, frequency_type: 'daily' });
+  const am = make(prefs.amHabit, 'Morning skincare', 'sun');
+  const pm = make(prefs.pmHabit, 'Night skincare', 'moon');
+  if (am.id !== prefs.amHabit || pm.id !== prefs.pmHabit) setSkincare(ctx, { am_habit: am.id, pm_habit: pm.id });
+  return { am, pm };
+}
+
+/** Mark a routine done (optionally noting irritated skin) or clear it. */
+export function logSkincare(ctx: Ctx, period: 'am' | 'pm', date: LocalDate, state: 'done' | 'irritated' | 'none'): void {
+  const h = ensureSkincareHabits(ctx)[period];
+  if (state === 'none') { clearCompletion(ctx, h.id, date); return; }
+  if (date < h.start_date) ctx.engine.upsert('habits', h.id, { start_date: date });
+  setCompletion(ctx, h, date, { status: 'done', note: state === 'irritated' ? IRRITATED_NOTE : null });
 }
