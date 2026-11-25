@@ -564,3 +564,20 @@ describe('weekly plan with chosen training and rest days', () => {
     expect(nextTraining([sd('1', '2026-11-23', 'a')], PPL, [1, 3, 5], '2026-11-24')).toEqual({ date: '2026-11-25', label: 'Pull' });
   });
 });
+
+describe('skincare routines tick their own habits', () => {
+  beforeEach(() => { dev.engine.upsert('profiles', USER, {}, PROFILE); });
+  it('creates a morning and a night habit once, ticks them, and records irritation in the note', () => {
+    A.setSkincare(ctx(), { skin: 'dry', experience: 'new', since: TODAY });
+    const { am, pm } = A.ensureSkincareHabits(ctx());
+    expect(am.name).toBe('Morning skincare'); expect(pm.name).toBe('Night skincare');
+    expect(A.ensureSkincareHabits(ctx()).am.id).toBe(am.id);          // remembered, not duplicated
+    expect(habits()).toHaveLength(2);
+    A.logSkincare(ctx(), 'pm', TODAY, 'irritated');
+    const c = dev.engine.rows('habit_completions').find(x => x.habit_id === pm.id && x.local_date === TODAY)!;
+    expect(c.status).toBe('done'); expect(c.note).toBe('Skin irritated');
+    A.logSkincare(ctx(), 'pm', TODAY, 'none');
+    expect(dev.engine.rows('habit_completions').some(x => x.habit_id === pm.id && x.local_date === TODAY && !x.deleted_at)).toBe(false);
+    expect(A.skincarePrefs(ctx())).toMatchObject({ skin: 'dry', experience: 'new', configured: true, amHabit: am.id });
+  });
+});

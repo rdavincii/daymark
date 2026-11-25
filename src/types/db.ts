@@ -58,6 +58,8 @@ export interface OnboardingState {
    * habit_id is a habit id, or 'off' to turn the automatic tick off.
    */
   workout?: { goal?: string; days?: number; level?: string; habit_id?: string; weekdays?: number[] };
+  /** Skincare skin type, retinol experience, when the frequency was set and the two habits the routines tick. Read with parseSkincare(). */
+  skincare?: { skin?: string; experience?: string; since?: string; am_habit?: string; pm_habit?: string };
 }
 
 export interface Habit extends OwnedRow {

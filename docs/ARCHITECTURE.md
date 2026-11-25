@@ -75,3 +75,10 @@ Calendar integration; background/push notifications; any paid AI (the quick-add 
 
 ## Tests
 `npm test` runs: streak and schedule logic, date/time-zone helpers, the quick-add parser, XP and badges, merge rules, the sync engine against a fake two-device server (offline queue, conflicts, retries, duplicates), IndexedDB storage, user actions, export, response validation, and **end-to-end API tests** (accounts, sessions, rate limits, validation, cross-user isolation, and two devices syncing through the real API) against Node's built-in SQLite standing in for D1.
+
+## Skincare
+
+- Settings (skin type, retinol experience, when the frequency was set, the two habit ids) live in `profiles.onboarding.skincare`, so no migration. Read with `parseSkincare()` in `lib/skincare.ts`.
+- Rotation: vitamin C every morning (every other morning on sensitive skin) under SPF; at night, retinol on 2/3/4 spread-out nights by experience (sensitive skin capped at 2) and niacinamide on the recovery nights between.
+- Each routine ticks its own habit ("Morning skincare", "Night skincare"), so skincare counts in Habits, the garden and XP. "Skin felt irritated" is stored as a note on that day's completion; irritation in the last 3 days pauses retinol, and four calm weeks with 8+ night routines suggests stepping up.
+- Suggestions are general guidance (concentrations, sunscreen, one new active at a time, no retinol with AHA/BHA, pregnancy caution), not medical advice.
